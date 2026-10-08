@@ -1,9 +1,8 @@
 package com.stella.board.global.response;
 
-import com.stella.board.global.ErrorCode;
 import lombok.Builder;
 import lombok.Getter;
-
+import com.stella.board.global.ErrorCode;
 import java.time.LocalDateTime;
 
 @Getter

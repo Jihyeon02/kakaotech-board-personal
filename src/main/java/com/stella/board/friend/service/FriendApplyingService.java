@@ -1,4 +1,7 @@
-package com.stella.board.friend.Service;
+package com.stella.board.friend.service;
 
+import org.springframework.stereotype.Service;
+
+@Service
 public class FriendApplyingService {
 }

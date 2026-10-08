@@ -43,7 +43,11 @@ public class SecurityConfig {
                                 "/api/friends",
                                 "/api/friends/**",
                                 "/api/friend-requests",
-                                "/api/friend-requests/**"
+                                "/api/friend-requests/**",
+                                "/friend-applying",
+                                "/friend-applying/**",
+                                "/friend-relation",
+                                "/friend-relation/**"
                         ).authenticated()
                         .anyRequest().permitAll()
                 )

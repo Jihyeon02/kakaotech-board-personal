@@ -1,6 +1,5 @@
 package com.stella.board.user.auth;
 
-import com.stella.board.global.ErrorCode;
 import com.stella.board.user.UserRepository;
 import com.stella.board.user.auth.dto.*;
 import com.stella.board.global.exception.GlobalExceptionHandler;
