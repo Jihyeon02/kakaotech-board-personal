@@ -1,20 +1,13 @@
 package com.stella.board.friend.controller;
 
-import com.stella.board.friend.dto.FriendRequestCreateRequest;
-import com.stella.board.friend.dto.ReceivedFriendRequestResponse;
+import com.stella.board.friend.dto.FriendApplyingUserDto;
 import com.stella.board.friend.service.FriendApplyingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
-import java.net.URI;
 import java.util.List;
 
 @RestController
@@ -26,26 +19,35 @@ public class FriendApplyingController {
 
     /** 친구 신청 */
     @PostMapping
-    public ResponseEntity<Void> sendRequest(
+    public ResponseEntity<FriendApplyingUserDto> sendRequest(
             @AuthenticationPrincipal(expression = "userId") Long loginUserId,
-            @Valid @RequestBody FriendRequestCreateRequest request
-    ){
+            @Valid @RequestBody Long friendApplyingId
+            ) {
+
+
     }
 
+    /** 친구 신청 목록 조회**/
+    @GetMapping
+    public ResponseEntity<List<FriendApplyingUserDto>> getFriendApplyingUserDtoList(
+            @AuthenticationPrincipal(expression = "userId") Long loginUserId,
+            @Valid @RequestBody Long friendApplyingId
+            ) {
+
+    }
 
     /** 친구 신청 수락 */
     @PostMapping("/{requestId}/permission")
-    public ResponseEntity<Void> acceptRequest(
+    public ResponseEntity<FriendApplyingUserDto> acceptRequest(
             @AuthenticationPrincipal(expression = "userId") Long loginUserId,
             @PathVariable Long requestId
-    ) {
+            ) {
     }
 
     /** 친구 신청 거절 */
     @PostMapping("/{requestId}/rejection")
-    public ResponseEntity<Void> rejectRequest(
+    public ResponseEntity<FriendApplyingUserDto> rejectRequest(
             @AuthenticationPrincipal(expression = "userId") Long loginUserId,
             @PathVariable Long requestId
-    ) {
+            ) {
     }
-}

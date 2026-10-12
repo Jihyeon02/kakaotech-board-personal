@@ -1,6 +1,7 @@
 package com.stella.board.friend.controller;
 
-import com.stella.board.friend.dto.FriendResponse;
+import com.stella.board.friend.dto.FriendDto;
+import com.stella.board.friend.dto.FriendListDto;
 import com.stella.board.friend.service.FriendRelationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -22,15 +23,15 @@ public class FriendRelationController {
 
     /** 내 친구 목록 조회*/
     @GetMapping
-    public ResponseEntity<List<FriendResponse>> getFriendList(
+    public ResponseEntity<FriendListDto> getFriendList(
             @AuthenticationPrincipal(expression = "userId") Long loginUserId
-    ){
+    ) {
     }
 
     /** 친구 삭제 */
     @DeleteMapping("/{friendUserId}")
-    public ResponseEntity<Void> deleteFriend(
+    public ResponseEntity<FriendDto> deleteFriend(
             @AuthenticationPrincipal(expression = "userId") Long loginUserId,
             @PathVariable Long friendUserId
-    )
+    ){
 }

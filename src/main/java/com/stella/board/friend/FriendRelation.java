@@ -49,42 +49,19 @@ public class FriendRelation {
      */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
-    private User owner;
+    private User owner_id;
 
     /*
      * owner 사용자의 친구.
      */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "friend_id", nullable = false)
-    private User friend;
+    private User friend_id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    private User friend_profileUrl;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
-    private FriendRelation(
-            User owner,
-            User friend,
-            LocalDateTime createdAt
-    ) {
-        this.owner = owner;
-        this.friend = friend;
-        this.createdAt = createdAt;
-    }
-    public static FriendRelation create(
-            User owner,
-            User friend,
-            LocalDateTime createdAt
-    ) {
-        if (owner.getUser_id().equals(friend.getUser_id())) {
-            throw new IllegalArgumentException(
-                    "자기 자신과 친구 관계를 만들 수 없습니다."
-            );
-        }
-
-        return new FriendRelation(
-                owner,
-                friend,
-                createdAt
-        );
-    }
 }
