@@ -58,10 +58,13 @@ public class FriendRelation {
     @JoinColumn(name = "friend_id", nullable = false)
     private User friend_id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    private User friend_profileUrl;
-
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
+
+    public FriendRelation(User owner, User friend, LocalDateTime createdAt) {
+        this.owner_id = owner;
+        this.friend_id = friend;
+        this.createdAt = createdAt;
+    }
 
 }

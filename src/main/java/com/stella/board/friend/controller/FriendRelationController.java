@@ -3,7 +3,6 @@ package com.stella.board.friend.controller;
 import com.stella.board.friend.dto.FriendDto;
 import com.stella.board.friend.dto.FriendListDto;
 import com.stella.board.friend.service.FriendRelationService;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -12,26 +11,30 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/friend-relation")
-@RequiredArgsConstructor
 public class FriendRelationController {
 
     private final FriendRelationService friendRelationService;
 
-    /** 내 친구 목록 조회*/
-    @GetMapping
-    public ResponseEntity<FriendListDto> getFriendList(
-            @AuthenticationPrincipal(expression = "userId") Long loginUserId
-    ) {
+    public FriendRelationController(FriendRelationService friendRelationService) {
+        this.friendRelationService = friendRelationService;
     }
 
-    /** 친구 삭제 */
+    /** 로그인 사용자의 친구 목록을 조회한다. */
+    @GetMapping
+    public ResponseEntity<FriendListDto> getFriendList(
+            @AuthenticationPrincipal(expression = "userId") Long ownerId
+    ) {
+        return ResponseEntity.ok(friendRelationService.getFriendList(ownerId));
+    }
+
+    /** 로그인 사용자가 지정한 친구를 삭제한다. */
     @DeleteMapping("/{friendUserId}")
     public ResponseEntity<FriendDto> deleteFriend(
-            @AuthenticationPrincipal(expression = "userId") Long loginUserId,
+            @AuthenticationPrincipal(expression = "userId") Long ownerId,
             @PathVariable Long friendUserId
-    ){
+    ) {
+        return ResponseEntity.ok(friendRelationService.deleteFriend(ownerId, friendUserId));
+    }
 }

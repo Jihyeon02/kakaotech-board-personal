@@ -38,10 +38,6 @@ public class FriendApplying {
     @JoinColumn(name = "receiver_id", nullable = false)
     private User receiver;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "sender_id", nullable = false)
-    private User sender_profileUrl;
-
     @Column(name = "requested_at", nullable = false)
     private LocalDateTime requestedAt;
 
@@ -49,17 +45,30 @@ public class FriendApplying {
     @Column(nullable = false, length = 20)
     private RequestStatus status;
 
-    private FriendApplying(
+    public FriendApplying(
             User sender,
             User receiver,
-            User sender_profileUrl,
             LocalDateTime requestedAt
     ) {
         this.sender = sender;
         this.receiver = receiver;
-        this.sender_profileUrl = sender_profileUrl;
         this.requestedAt = requestedAt;
         this.status = RequestStatus.WAITING;
+    }
+
+    public void accept() {
+        changeStatus(RequestStatus.ACCEPTED);
+    }
+
+    public void reject() {
+        changeStatus(RequestStatus.REJECTED);
+    }
+
+    private void changeStatus(RequestStatus newStatus) {
+        if (this.status != RequestStatus.WAITING) {
+            throw new IllegalStateException("대기 중인 신청만 처리할 수 있습니다.");
+        }
+        this.status = newStatus;
     }
 
 }

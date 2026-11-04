@@ -1,10 +1,10 @@
 package com.stella.board.postImage;
 
+import com.stella.board.global.ErrorCode;
 import com.stella.board.global.response.ErrorResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -24,30 +24,14 @@ public class PostImageExceptionHandler {
     public ResponseEntity<ErrorResponse> handleInvalidImage(
             InvalidPostImageException exception
     ) {
-        ErrorResponse response = new ErrorResponse(
-                BAD_REQUEST,
-                LocalDateTime.now(),
-                exception.getMessage()
-        );
-
-        return ResponseEntity
-                .badRequest()
-                .body(response);
+        return toResponseEntity(BAD_REQUEST, exception.getMessage());
     }
 
     @ExceptionHandler(PostImageNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleImageNotFound(
             PostImageNotFoundException exception
     ) {
-        ErrorResponse response = new ErrorResponse(
-                NOT_FOUND_END_POINT,
-                LocalDateTime.now(),
-                exception.getMessage()
-        );
-
-        return ResponseEntity
-                .status(HttpStatus.NOT_FOUND)
-                .body(response);
+        return toResponseEntity(NOT_FOUND, exception.getMessage());
     }
 
     @ExceptionHandler(PostImageUploadException.class)
@@ -56,14 +40,12 @@ public class PostImageExceptionHandler {
     ) {
         log.error("S3 이미지 업로드 실패", exception);
 
-        ErrorResponse response = new ErrorResponse(
-                INTERNAL_SERVER_ERROR,
-                LocalDateTime.now(),
-                "이미지 업로드 중 오류가 발생했습니다."
-        );
+        return toResponseEntity(INTERNAL_SERVER_ERROR, "이미지 업로드 중 오류가 발생했습니다.");
+    }
 
-        return ResponseEntity
-                .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(response);
+    // 공통 오류 코드의 HTTP 상태를 사용해 상태와 본문 코드가 서로 어긋나지 않게 한다.
+    private ResponseEntity<ErrorResponse> toResponseEntity(ErrorCode errorCode, String localMessage) {
+        ErrorResponse response = new ErrorResponse(errorCode, LocalDateTime.now(), localMessage);
+        return ResponseEntity.status(errorCode.getStatus()).body(response);
     }
 }
