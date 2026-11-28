@@ -31,9 +31,9 @@ public class FriendRelationService {
         User owner = findUser(ownerId, "사용자를 찾을 수 없습니다.");
 
         List<FriendDto> friends = friendRelationRepository
-                .findByOwner__idOrderByCreatedAtDesc(owner)
+                .findByOwnerOrderByCreatedAtDesc(owner)
                 .stream()
-                .map(relation -> toFriendDto(relation.getFriend_id()))
+                .map(relation -> toFriendDto(relation.getFriend()))
                 .toList();
 
         return new FriendListDto(ownerId, friends);
@@ -46,13 +46,13 @@ public class FriendRelationService {
         User friend = findUser(friendUserId, "친구 사용자를 찾을 수 없습니다.");
 
         boolean isFriend = friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(ownerId, friendUserId);
+                .existsByOwnerAndFriend(owner, friend);
         if (!isFriend) {
             throw new IllegalStateException("친구 관계를 찾을 수 없습니다.");
         }
 
-        friendRelationRepository.deleteByOwner__idAndFriend__id(owner, friend);
-        friendRelationRepository.deleteByOwner__idAndFriend__id(friend, owner);
+        friendRelationRepository.deleteByOwnerAndFriend(owner, friend);
+        friendRelationRepository.deleteByOwnerAndFriend(friend, owner);
 
         return toFriendDto(friend);
     }

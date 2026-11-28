@@ -55,7 +55,7 @@ class FriendApplyingServiceTest {
         User receiver = user(RECEIVER_ID, "receiver", "receiver.png");
         givenUsers(sender, receiver);
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(SENDER_ID, RECEIVER_ID))
+                .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(false);
         when(friendApplyingRepository.existsBySenderAndReceiverAndStatus(
                 sender, receiver, RequestStatus.WAITING
@@ -90,7 +90,7 @@ class FriendApplyingServiceTest {
         User receiver = user(RECEIVER_ID, "receiver", "receiver.png");
         givenUsers(sender, receiver);
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(SENDER_ID, RECEIVER_ID))
+                .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(true);
 
         assertThatThrownBy(() -> service.postFriendApplying(SENDER_ID, RECEIVER_ID))
@@ -106,7 +106,7 @@ class FriendApplyingServiceTest {
         User receiver = user(RECEIVER_ID, "receiver", "receiver.png");
         givenUsers(sender, receiver);
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(SENDER_ID, RECEIVER_ID))
+                .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(false);
         when(friendApplyingRepository.existsBySenderAndReceiverAndStatus(
                 sender, receiver, RequestStatus.WAITING
@@ -128,7 +128,7 @@ class FriendApplyingServiceTest {
         User receiver = user(RECEIVER_ID, "receiver", "receiver.png");
         givenUsers(sender, receiver);
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(SENDER_ID, RECEIVER_ID))
+                .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(false);
         when(friendApplyingRepository.existsBySenderAndReceiverAndStatus(
                 sender, receiver, RequestStatus.WAITING
@@ -166,7 +166,7 @@ class FriendApplyingServiceTest {
         when(friendApplyingRepository.findByIdAndReceiver(REQUEST_ID, receiver))
                 .thenReturn(Optional.of(request));
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(SENDER_ID, RECEIVER_ID))
+                .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(false);
 
         FriendApplyingUserDto accepted = service.matchingFriendRelation(RECEIVER_ID, REQUEST_ID);
@@ -179,10 +179,10 @@ class FriendApplyingServiceTest {
             List<FriendRelation> rows = new ArrayList<>();
             relations.forEach(rows::add);
             return rows.size() == 2
-                    && rows.get(0).getOwner_id() == sender
-                    && rows.get(0).getFriend_id() == receiver
-                    && rows.get(1).getOwner_id() == receiver
-                    && rows.get(1).getFriend_id() == sender;
+                    && rows.get(0).getOwner() == sender
+                    && rows.get(0).getFriend() == receiver
+                    && rows.get(1).getOwner() == receiver
+                    && rows.get(1).getFriend() == sender;
         }));
     }
 

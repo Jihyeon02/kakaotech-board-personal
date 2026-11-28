@@ -1,17 +1,7 @@
 package com.stella.board.friend;
 
 import com.stella.board.user.User;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -27,14 +17,11 @@ import java.time.LocalDateTime;
                         "owner_id",
                         "friend_id"
                 }
-        ),
-        indexes = @Index(
-                name = "idx_friend_relation_owner_created",
-                columnList = "owner_id, created_at"
         )
-)
+) // Unique 제약 -> 같은 방향으로 친구 저장이 중복되는 것을 막아주는 처리
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+// Lombok에게 인자 없는 생성자를 protected 접근 수준으로 만들어 달라는 뜻이다.
 public class FriendRelation {
 
     @Id
@@ -49,21 +36,21 @@ public class FriendRelation {
      */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
-    private User owner_id;
+    private User owner;
 
     /*
      * owner 사용자의 친구.
      */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "friend_id", nullable = false)
-    private User friend_id;
+    private User friend;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
     public FriendRelation(User owner, User friend, LocalDateTime createdAt) {
-        this.owner_id = owner;
-        this.friend_id = friend;
+        this.owner = owner;
+        this.friend = friend;
         this.createdAt = createdAt;
     }
 

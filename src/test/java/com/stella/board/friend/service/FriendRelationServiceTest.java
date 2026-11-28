@@ -42,7 +42,7 @@ class FriendRelationServiceTest {
         User friend = user(FRIEND_ID, "friend", "friend.png");
         FriendRelation relation = new FriendRelation(owner, friend, LocalDateTime.now());
         when(userRepository.findById(OWNER_ID)).thenReturn(Optional.of(owner));
-        when(friendRelationRepository.findByOwner__idOrderByCreatedAtDesc(owner))
+        when(friendRelationRepository.findByOwnerOrderByCreatedAtDesc(owner))
                 .thenReturn(List.of(relation));
 
         FriendListDto result = service.getFriendList(OWNER_ID);
@@ -60,14 +60,14 @@ class FriendRelationServiceTest {
         when(userRepository.findById(OWNER_ID)).thenReturn(Optional.of(owner));
         when(userRepository.findById(FRIEND_ID)).thenReturn(Optional.of(friend));
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(OWNER_ID, FRIEND_ID))
+                .existsByOwnerAndFriend(owner, friend))
                 .thenReturn(true);
 
         FriendDto result = service.deleteFriend(OWNER_ID, FRIEND_ID);
 
         assertThat(result).isEqualTo(new FriendDto(FRIEND_ID, "friend", "friend.png"));
-        verify(friendRelationRepository).deleteByOwner__idAndFriend__id(owner, friend);
-        verify(friendRelationRepository).deleteByOwner__idAndFriend__id(friend, owner);
+        verify(friendRelationRepository).deleteByOwnerAndFriend(owner, friend);
+        verify(friendRelationRepository).deleteByOwnerAndFriend(friend, owner);
     }
 
     @Test
@@ -77,15 +77,15 @@ class FriendRelationServiceTest {
         when(userRepository.findById(OWNER_ID)).thenReturn(Optional.of(owner));
         when(userRepository.findById(FRIEND_ID)).thenReturn(Optional.of(friend));
         when(friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(OWNER_ID, FRIEND_ID))
+                .existsByOwnerAndFriend(owner, friend))
                 .thenReturn(false);
 
         assertThatThrownBy(() -> service.deleteFriend(OWNER_ID, FRIEND_ID))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("친구 관계를 찾을 수 없습니다.");
 
-        verify(friendRelationRepository, never()).deleteByOwner__idAndFriend__id(owner, friend);
-        verify(friendRelationRepository, never()).deleteByOwner__idAndFriend__id(friend, owner);
+        verify(friendRelationRepository, never()).deleteByOwnerAndFriend(owner, friend);
+        verify(friendRelationRepository, never()).deleteByOwnerAndFriend(friend, owner);
     }
 
     private User user(Long id, String nickname, String profileUrl) {

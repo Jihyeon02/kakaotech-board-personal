@@ -44,7 +44,7 @@ public class FriendApplyingService {
 
         // 수락 시 양방향 관계 행을 저장하므로 sender -> receiver 방향으로 확인한다.
         boolean alreadyFriends = friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(senderId, receiverId);
+                .existsByOwnerAndFriend(sender, receiver);
         if (alreadyFriends) {
             throw new IllegalStateException("이미 친구 관계입니다.");
         }
@@ -84,9 +84,7 @@ public class FriendApplyingService {
         User sender = request.getSender();
 
         boolean alreadyFriends = friendRelationRepository
-                .existsByOwner__id_User__idAndFriend__id_User__id(
-                        sender.getUser_id(), receiver.getUser_id()
-                );
+                .existsByOwnerAndFriend(sender, receiver);
         if (alreadyFriends) {
             throw new IllegalStateException("이미 친구 관계입니다.");
         }
