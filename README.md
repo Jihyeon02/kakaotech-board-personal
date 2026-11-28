@@ -315,7 +315,55 @@ erDiagram
 
 민감한 값이 담긴 `.env`는 Git에 커밋하지 않습니다.
 
-현재 `application.yaml`의 MySQL 비밀번호는 비어 있는 로컬 환경을 기준으로 합니다. 비밀번호를 사용하는 DB에 연결할 때는 `spring.datasource.password`를 환경 변수로 분리해 설정해야 합니다.
+### Docker Compose 로컬 API 테스트
+
+Compose 구성을 API(DB·Redis·BE), 모니터링(PLG), 부하 테스트(k6)로 나눴습니다. 세 구성은 독립적인 Compose 프로젝트라 서로 `depends_on`으로 시작 순서를 강제하지 않습니다. `board-api` 외부 네트워크만 공유해 모니터링과 k6가 BE에 접속합니다. 이 네트워크는 한 번만 만들어두면 각 프로젝트를 별도로 시작·종료해도 유지됩니다. DB와 Redis 포트는 호스트에 공개하지 않고 API는 `127.0.0.1:8080`에만 공개합니다.
+
+```bash
+cp .env.example .env
+docker network inspect board-api >/dev/null 2>&1 || docker network create board-api
+./gradlew bootJar
+docker compose up -d --build --remove-orphans
+curl http://localhost:8080/actuator/health
+```
+
+모니터링과 k6는 필요할 때만 각각 시작합니다. k6는 시작 전 테스트 사용자·게시글·친구 신청 데이터를 만들며, 이 초기화 API 요청은 쓰기/읽기 부하 비율과 부하 측정치에서 제외됩니다.
+
+```bash
+# PLG: Grafana, Loki, Prometheus, Grafana Alloy
+docker compose -f docker-compose.monitoring.yml up -d
+
+# k6: 실행 후 컨테이너가 종료되는 독립 부하 테스트
+docker compose -f docker-compose.k6.yml run --rm k6
+```
+
+기본 k6 설정은 30초 동안 쓰기 6 RPS와 읽기 4 RPS를 발생시켜 총 10 HTTP 요청/초를 목표로 합니다. 각 iteration은 HTTP 요청 하나만 보내므로 쓰기/읽기 비율이 6:4로 유지됩니다. `K6_MAX_VUS=100`은 두 시나리오가 나눠 쓰는 최대 VU 수이며, 테스트 시작 때 100개를 모두 실행하지 않습니다. 응답이 느리면 목표 RPS를 유지하는 데 필요한 VU만 늘어납니다. 기본 20개 fixture는 30초 실행용입니다. 40초보다 길게 실행할 때는 `K6_FIXTURE_COUNT`도 늘려 주세요.
+
+k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 Prometheus 15초 scrape 간격을 고려해 부하 구간의 앞뒤 15초를 포함합니다. Grafana의 `Board` 폴더에 있는 **Board API Load Test** 대시보드에서 RPS, 5xx, p95 latency, JVM heap, BE 로그를 같은 시간 범위로 볼 수 있습니다.
+
+현재 매핑이 있는 회원·인증, 게시글, 친구 신청·관계 API를 포함합니다. 이미지 API는 실제 S3에 파일을 올리고 삭제하므로 기본 시나리오에서 제외했습니다. 이미지 API도 포함하려면 `.env`에서 `K6_INCLUDE_S3=true`로 바꾸고 Backend Compose의 AWS 설정을 실제 테스트용 S3 버킷으로 지정하세요. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터는 자동 삭제하지 않으므로 테스트 전용 DB 사용을 권장합니다.
+
+접속 주소는 API `http://localhost:8080`, Grafana `http://localhost:3001` (`admin` / `local-only-grafana-password`), Prometheus `http://localhost:9090`, Loki `http://localhost:3100`, Alloy UI `http://localhost:12345`입니다. 각 서비스 데이터는 named volume에 저장됩니다. Alloy는 Docker 컨테이너 로그를 읽기 위해 Docker socket을 마운트합니다.
+
+각 프로젝트는 별도로 종료합니다.
+
+```bash
+docker compose down
+docker compose -f docker-compose.monitoring.yml down
+```
+
+기존 Compose에서 실행하던 Prometheus·Grafana 컨테이너는 API Compose를 `--remove-orphans`로 갱신할 때 제거됩니다. 이 동작은 기존 named volume은 지우지 않습니다. 부하 측정에서는 모니터링 컨테이너의 CPU 사용량을 제한했지만, 같은 PC의 CPU·메모리와 Docker 네트워크를 공유하므로 완전히 영향이 없어지지는 않습니다. API 처리량 기준만 잴 때는 PLG를 내리고 k6만 실행하세요.
+
+Docker Hub의 BE 이미지를 실행하려면 다음처럼 로컬 빌드를 끕니다.
+
+```bash
+BACKEND_IMAGE=jihyeon02/board-backend BACKEND_IMAGE_TAG=latest \
+  docker compose up -d --pull always --no-build --remove-orphans
+```
+
+로컬 설정을 바꾸려면 `.env.example`을 `.env`로 복사해 값을 수정하면 됩니다. 기본 AWS 값은 앱 시작에만 쓰는 개발용 값이라 S3 이미지 업로드 API에는 실제 AWS 설정이 필요합니다. Compose는 `MYSQL_PASSWORD`를 백엔드의 `DB_PASSWORD`로 전달합니다.
+
+CI 성공 후 Docker Hub에는 백엔드 이미지가 커밋 SHA와 `latest` 태그로 발행됩니다. 백엔드 CD는 Docker가 설치된 PC의 self-hosted runner에서 API Compose 프로젝트만 갱신합니다. 설정에는 `DOCKERHUB_TOKEN` secret과 호스트 `.env` 경로를 담은 `BOARD_DEPLOY_ENV_FILE` variable이 필요합니다. 모니터링과 k6 Compose 프로젝트는 CD 배포에 포함되지 않습니다. FE 저장소의 CD는 FE 이미지만 Docker Hub에 발행합니다.
 
 ## 주요 설계와 트러블슈팅
 

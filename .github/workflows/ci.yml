@@ -1,6 +1,6 @@
 name: Java CI with Gradle
 
-run-name: ${{ github.actor }} is learning GitHub Actions
+run-name: Test backend (${{ github.ref_name }})
 
 on:
   push:
@@ -15,10 +15,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
-    # 통합테스트 진행됨 - 연결이 되어야 CI 통과
     services:
       mysql:
-        image: mysql:9.6.0
+        image: mysql:8.0
 
         env:
           MYSQL_DATABASE: board_test
@@ -45,7 +44,7 @@ jobs:
           --health-retries=10
 
     steps:
-      - name: Repository checkout
+      - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 25
@@ -57,29 +56,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Copy application.yml into runner
-        run: |
-          mkdir -p src/main/resources
-          printf '%s' '${{ secrets.APPLICATION_YML }}' \
-            > src/main/resources/application-local.yml
-          
-          
-
-      - name: Grant permission and build
+      - name: Build and test
         env:
-          SPRING_DATASOURCE_URL: jdbc:mysql://54.180.213.252:3306/board_db
-          SPRING_DATASOURCE_USERNAME: root
-          SPRING_DATASOURCE_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+          DB_URL: jdbc:mysql://127.0.0.1:3306/board_test
+          DB_USERNAME: board_test
+          DB_PASSWORD: board_test_password
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+          JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+          AWS_BUCKET_NAME: board-ci
+          AWS_ACCESS_KEY_ID: ci-access-key
+          AWS_SECRET_ACCESS_KEY: ci-secret-key
+          AWS_REGION: ap-northeast-2
           SPRING_JPA_HIBERNATE_DDL_AUTO: create-drop
-          SPRING_PROFILES_ACTIVE: local
         run: |
           chmod +x ./gradlew
           ./gradlew clean build
 
-      - name: Check JAR file
-        run: ls -al build/libs
-
       - name: Upload backend JAR artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: backend-jar

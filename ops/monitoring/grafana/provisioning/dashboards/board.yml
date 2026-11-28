@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Board
+    orgId: 1
+    folder: Board
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

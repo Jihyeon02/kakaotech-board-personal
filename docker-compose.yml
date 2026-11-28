@@ -1,23 +1,84 @@
+name: board
 
 services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-board_db}
+      MYSQL_USER: ${MYSQL_USER:-board_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-board_local_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-board_root_local_password}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    labels:
+      monitoring: enabled
+    networks:
+      - api
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
   redis:
     image: redis:7-alpine
-    restart: always
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
-    command: ["redis-server", "--appendonly", "yes"]
+    labels:
+      monitoring: enabled
+    networks:
+      - api
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
-
-  springboot:
-    image: ${IMAGE_NAME}:${IMAGE_TAG}
-    restart: always
+  backend:
+    image: ${BACKEND_IMAGE:-board-backend}:${BACKEND_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: ${JAR_FILE:-build/libs/board-0.0.1-SNAPSHOT.jar}
+    restart: unless-stopped
     depends_on:
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-board_db}
+      DB_USERNAME: ${MYSQL_USER:-board_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-board_local_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-change-before-sharing-1234567890}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-local-test-bucket}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-local-test-access-key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-local-test-secret-key}
+      AWS_REGION: ${AWS_REGION:-ap-northeast-2}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${JPA_DDL_AUTO:-update}
+    expose:
+      - "8080"
     ports:
-      - "8080:8080"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    labels:
+      monitoring: enabled
+    networks:
+      - api
 
 volumes:
+  mysql_data:
   redis_data:
+
+networks:
+  api:
+    name: board-api
+    external: true

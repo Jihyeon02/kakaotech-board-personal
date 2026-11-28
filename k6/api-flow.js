@@ -1,0 +1,613 @@
+import http from 'k6/http';
+import { check, fail } from 'k6';
+import exec from 'k6/execution';
+import { Counter, Rate, Trend } from 'k6/metrics';
+
+const BASE_URL = (__ENV.BASE_URL || 'http://backend:8080').replace(/\/$/, '');
+const DURATION = __ENV.K6_DURATION || '30s';
+const DURATION_MS = parseDurationMs(DURATION);
+const FIXTURE_COUNT = Number(__ENV.K6_FIXTURE_COUNT || 20);
+const INCLUDE_S3 = (__ENV.K6_INCLUDE_S3 || 'false').toLowerCase() === 'true';
+const MAX_VUS = Math.max(2, Number(__ENV.K6_MAX_VUS || 100));
+const WRITE_MAX_VUS = Math.max(1, Math.floor(MAX_VUS * 0.6));
+const READ_MAX_VUS = Math.max(1, MAX_VUS - WRITE_MAX_VUS);
+const PASSWORD = 'Load!test123';
+const PIXEL_PNG = open('/scripts/assets/pixel.png', 'b');
+const loadRequests = new Counter('load_http_reqs');
+const loadWriteRequests = new Counter('load_write_http_reqs');
+const loadReadRequests = new Counter('load_read_http_reqs');
+const loadRequestFailed = new Rate('load_http_req_failed');
+const loadRequestDuration = new Trend('load_http_req_duration');
+const loadWindowStart = new Trend('load_window_start_epoch_ms');
+const loadWindowEnd = new Trend('load_window_end_epoch_ms');
+
+function parseDurationMs(value) {
+  const units = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+  const pattern = /(\d+(?:\.\d+)?)(ms|s|m|h)/g;
+  let match;
+  let parsed = '';
+  let milliseconds = 0;
+
+  while ((match = pattern.exec(value)) !== null) {
+    parsed += match[0];
+    milliseconds += Number(match[1]) * units[match[2]];
+  }
+
+  if (parsed !== value || milliseconds <= 0) {
+    throw new Error(`Unsupported K6_DURATION value: ${value}`);
+  }
+  return milliseconds;
+}
+
+function recordLoadResponse(response) {
+  loadRequests.add(1);
+  if (exec.scenario.name === 'writes') {
+    loadWriteRequests.add(1);
+  } else if (exec.scenario.name === 'reads') {
+    loadReadRequests.add(1);
+  }
+  loadRequestFailed.add(response.status === 0 || response.status >= 400);
+  loadRequestDuration.add(Number(response.timings?.duration ?? 0));
+}
+
+function markLoadWindow() {
+  if (exec.scenario.iterationInTest === 0) {
+    const startTime = exec.scenario.startTime;
+    loadWindowStart.add(startTime);
+    loadWindowEnd.add(startTime + DURATION_MS);
+  }
+}
+
+const writeOperations = [
+  'member-create',
+  'member-update',
+  'member-delete',
+  'login',
+  'token-refresh',
+  'post-create',
+  'post-update',
+  'post-delete',
+  'friend-apply',
+  'friend-accept',
+  'friend-reject',
+  'friend-cancel',
+  'friend-delete',
+];
+
+if (INCLUDE_S3) {
+  writeOperations.push('image-upload', 'image-delete');
+}
+
+const readOperations = [
+  'member-get',
+  'post-list',
+  'post-get',
+  'auth-check',
+  'friend-applying-list',
+  'friend-relation-list',
+];
+
+export const options = {
+  scenarios: {
+    writes: {
+      executor: 'constant-arrival-rate',
+      rate: 6,
+      timeUnit: '1s',
+      duration: DURATION,
+      preAllocatedVUs: Math.min(10, WRITE_MAX_VUS),
+      maxVUs: WRITE_MAX_VUS,
+      gracefulStop: '5s',
+      exec: 'writeFlow',
+    },
+    reads: {
+      executor: 'constant-arrival-rate',
+      rate: 4,
+      timeUnit: '1s',
+      duration: DURATION,
+      preAllocatedVUs: Math.min(10, READ_MAX_VUS),
+      maxVUs: READ_MAX_VUS,
+      gracefulStop: '5s',
+      exec: 'readFlow',
+    },
+  },
+  thresholds: {
+    'http_req_failed{phase:load}': ['rate<0.01'],
+    dropped_iterations: ['count==0'],
+  },
+};
+
+function request(method, path, options = {}) {
+  const headers = { Accept: 'application/json' };
+  let body;
+
+  if (options.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.json);
+  }
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  if (options.cookie) {
+    headers.Cookie = options.cookie;
+  }
+
+  const response = http.request(method, `${BASE_URL}${path}`, body, {
+    headers,
+    timeout: '15s',
+    tags: {
+      phase: options.phase || 'setup',
+      operation: options.operation || 'setup',
+    },
+  });
+  if (options.phase === 'load') {
+    recordLoadResponse(response);
+  }
+
+  const expected = options.expected || [200];
+  const passed = check(
+    response,
+    { [`${options.operation || 'request'} status`]: (res) => expected.includes(res.status) },
+    { phase: options.phase || 'setup', operation: options.operation || 'setup' },
+  );
+
+  if (!passed && (options.phase || 'setup') === 'setup') {
+    fail(`${options.operation || method} ${path} returned ${response.status}: ${response.body}`);
+  }
+  return response;
+}
+
+function registerUser(runId, fixtureIndex, role) {
+  const email = `load-${runId}-${fixtureIndex}-${role}@example.com`;
+  const roleCode = {
+    owner: 'ow',
+    delete: 'dl',
+    apply: 'ap',
+    accept: 'ac',
+    reject: 'rj',
+    cancel: 'cn',
+    friend: 'fr',
+    refresh: 'rf',
+  }[role];
+  const response = request('POST', '/v1/users/members', {
+    operation: 'setup-member-create',
+    expected: [201],
+    json: {
+      email,
+      password: PASSWORD,
+      nickname: `${runId.slice(-4)}${String(fixtureIndex).padStart(2, '0')}${roleCode}`,
+      profile_imageUrl: null,
+    },
+  });
+
+  return { id: response.json().userId, email };
+}
+
+function login(user) {
+  const response = request('POST', '/users/login', {
+    operation: 'setup-login',
+    expected: [200],
+    json: { email: user.email, password: PASSWORD },
+  });
+  const data = response.json().data;
+  const setCookie = response.headers['Set-Cookie'] || response.headers['set-cookie'] || '';
+  const refreshToken = response.cookies?.refreshToken?.[0]?.value
+    || setCookie.match(/(?:^|,\s*)refreshToken=([^;]+)/)?.[1];
+
+  if (!data?.token?.accessToken || !refreshToken) {
+    fail(`Login response did not contain access and refresh tokens for ${user.email}`);
+  }
+
+  return { accessToken: data.token.accessToken, refreshToken };
+}
+
+function createPost(userId, fixtureIndex, label) {
+  const response = request('POST', '/posts', {
+    operation: 'setup-post-create',
+    expected: [201],
+    json: {
+      userId,
+      title: `k6 ${label} ${fixtureIndex}`,
+      summary: `k6 fixture ${label}`,
+      content: `Disposable k6 fixture post for ${label} ${fixtureIndex}`,
+    },
+  });
+
+  return response.json().postId;
+}
+
+function createFriendRequest(receiverId, token) {
+  request('POST', `/friend-applying/${receiverId}`, {
+    operation: 'setup-friend-apply',
+    expected: [201],
+    token,
+  });
+}
+
+function getIncomingRequestId(token) {
+  const response = request('GET', '/friend-applying', {
+    operation: 'setup-friend-applying-list',
+    expected: [200],
+    token,
+  });
+  const requests = response.json();
+  if (!Array.isArray(requests) || requests.length === 0) {
+    fail('Expected a seeded incoming friend request');
+  }
+  return requests[0].requestId;
+}
+
+function uploadImage(postId, phase, operation) {
+  const file = http.file(PIXEL_PNG, 'pixel.png', 'image/png');
+  const response = http.post(
+    `${BASE_URL}/posts/${postId}/images`,
+    { files: file },
+    {
+      timeout: '30s',
+      tags: { phase, operation },
+    },
+  );
+  if (phase === 'load') {
+    recordLoadResponse(response);
+  }
+  const expected = [201];
+  const passed = check(response, {
+    [`${operation} status`]: (res) => expected.includes(res.status),
+  }, { phase, operation });
+
+  if (!passed && phase === 'setup') {
+    fail(`Image upload returned ${response.status}: ${response.body}`);
+  }
+  return response;
+}
+
+export function setup() {
+  if (!Number.isInteger(FIXTURE_COUNT) || FIXTURE_COUNT < 1) {
+    fail('K6_FIXTURE_COUNT must be a positive integer');
+  }
+
+  const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  const fixtures = [];
+
+  for (let i = 0; i < FIXTURE_COUNT; i += 1) {
+    const owner = registerUser(runId, i, 'owner');
+    const disposable = registerUser(runId, i, 'delete');
+    const applyTarget = registerUser(runId, i, 'apply');
+    const acceptTarget = registerUser(runId, i, 'accept');
+    const rejectTarget = registerUser(runId, i, 'reject');
+    const cancelTarget = registerUser(runId, i, 'cancel');
+    const friendTarget = registerUser(runId, i, 'friend');
+    const refreshUser = registerUser(runId, i, 'refresh');
+
+    const ownerTokens = login(owner);
+    const acceptTokens = login(acceptTarget);
+    const rejectTokens = login(rejectTarget);
+    const friendTokens = login(friendTarget);
+    const refreshTokens = login(refreshUser);
+
+    const updatePostId = createPost(owner.id, i, 'update');
+    const deletePostId = createPost(owner.id, i, 'delete');
+    const imagePostId = createPost(owner.id, i, 'image');
+
+    createFriendRequest(acceptTarget.id, ownerTokens.accessToken);
+    createFriendRequest(rejectTarget.id, ownerTokens.accessToken);
+    createFriendRequest(cancelTarget.id, ownerTokens.accessToken);
+    createFriendRequest(friendTarget.id, ownerTokens.accessToken);
+
+    const acceptRequestId = getIncomingRequestId(acceptTokens.accessToken);
+    const rejectRequestId = getIncomingRequestId(rejectTokens.accessToken);
+    const friendRequestId = getIncomingRequestId(friendTokens.accessToken);
+
+    request('POST', `/friend-applying/${friendRequestId}/permission`, {
+      operation: 'setup-friend-accept',
+      expected: [200],
+      token: friendTokens.accessToken,
+    });
+
+    let imageId;
+    if (INCLUDE_S3) {
+      const imageResponse = uploadImage(imagePostId, 'setup', 'setup-image-upload');
+      imageId = imageResponse.json()[0]?.imageId;
+      if (!imageId) {
+        fail(`Image upload did not return an imageId for fixture ${i}`);
+      }
+    }
+
+    fixtures.push({
+      owner,
+      disposable,
+      applyTarget,
+      acceptTarget,
+      rejectTarget,
+      cancelTarget,
+      friendTarget,
+      ownerTokens,
+      acceptTokens,
+      rejectTokens,
+      refreshTokens,
+      acceptRequestId,
+      rejectRequestId,
+      updatePostId,
+      deletePostId,
+      imagePostId,
+      imageId,
+    });
+  }
+
+  return { runId, fixtures };
+}
+
+function loadRequest(method, path, options = {}) {
+  return request(method, path, {
+    ...options,
+    phase: 'load',
+  });
+}
+
+function loadImageUpload(postId) {
+  return uploadImage(postId, 'load', 'image-upload');
+}
+
+export function writeFlow(data) {
+  markLoadWindow();
+  const iteration = exec.scenario.iterationInTest;
+  const operationIndex = iteration % writeOperations.length;
+  const fixtureIndex = Math.floor(iteration / writeOperations.length);
+  const fixture = data.fixtures[fixtureIndex];
+
+  if (!fixture) {
+    fail(`Write fixture ${fixtureIndex} is missing; increase K6_FIXTURE_COUNT`);
+  }
+
+  switch (writeOperations[operationIndex]) {
+    case 'member-create':
+      loadRequest('POST', '/v1/users/members', {
+        operation: 'member-create',
+        expected: [201],
+        json: {
+          email: `load-${data.runId}-created-${iteration}@example.com`,
+          password: PASSWORD,
+          nickname: `l${data.runId.slice(-4)}${String(iteration).padStart(4, '0')}`,
+          profile_imageUrl: null,
+        },
+      });
+      break;
+    case 'member-update':
+      loadRequest('PUT', `/v1/users/members/${fixture.owner.id}`, {
+        operation: 'member-update',
+        expected: [200],
+        json: {
+          nickname: `u${data.runId.slice(-4)}${String(fixtureIndex).padStart(2, '0')}`,
+          profile_image_url: null,
+        },
+      });
+      break;
+    case 'member-delete':
+      loadRequest('DELETE', `/v1/users/members/${fixture.disposable.id}`, {
+        operation: 'member-delete',
+        expected: [200],
+      });
+      break;
+    case 'login':
+      loadRequest('POST', '/users/login', {
+        operation: 'login',
+        expected: [200],
+        json: { email: fixture.applyTarget.email, password: PASSWORD },
+      });
+      break;
+    case 'token-refresh':
+      loadRequest('POST', '/users/token/refresh', {
+        operation: 'token-refresh',
+        expected: [200],
+        cookie: `refreshToken=${fixture.refreshTokens.refreshToken}`,
+      });
+      break;
+    case 'post-create':
+      loadRequest('POST', '/posts', {
+        operation: 'post-create',
+        expected: [201],
+        json: {
+          userId: fixture.owner.id,
+          title: `k6 created ${data.runId}-${iteration}`,
+          summary: 'k6 load scenario',
+          content: `Generated by k6 iteration ${iteration}`,
+        },
+      });
+      break;
+    case 'post-update':
+      loadRequest('PUT', `/posts/${fixture.updatePostId}`, {
+        operation: 'post-update',
+        expected: [200],
+        json: {
+          userId: fixture.owner.id,
+          title: `k6 updated ${data.runId}-${iteration}`,
+          summary: 'updated by k6',
+          content: `Updated by k6 iteration ${iteration}`,
+        },
+      });
+      break;
+    case 'post-delete':
+      loadRequest('DELETE', `/posts/${fixture.deletePostId}`, {
+        operation: 'post-delete',
+        expected: [200],
+      });
+      break;
+    case 'friend-apply':
+      loadRequest('POST', `/friend-applying/${fixture.applyTarget.id}`, {
+        operation: 'friend-apply',
+        expected: [201],
+        token: fixture.ownerTokens.accessToken,
+      });
+      break;
+    case 'friend-accept':
+      loadRequest('POST', `/friend-applying/${fixture.acceptRequestId}/permission`, {
+        operation: 'friend-accept',
+        expected: [200],
+        token: fixture.acceptTokens.accessToken,
+      });
+      break;
+    case 'friend-reject':
+      loadRequest('POST', `/friend-applying/${fixture.rejectRequestId}/rejection`, {
+        operation: 'friend-reject',
+        expected: [200],
+        token: fixture.rejectTokens.accessToken,
+      });
+      break;
+    case 'friend-cancel':
+      loadRequest('DELETE', `/friend-applying/${fixture.cancelTarget.id}`, {
+        operation: 'friend-cancel',
+        expected: [204],
+        token: fixture.ownerTokens.accessToken,
+      });
+      break;
+    case 'friend-delete':
+      loadRequest('DELETE', `/friend-relation/${fixture.friendTarget.id}`, {
+        operation: 'friend-delete',
+        expected: [200],
+        token: fixture.ownerTokens.accessToken,
+      });
+      break;
+    case 'image-upload':
+      loadImageUpload(fixture.imagePostId);
+      break;
+    case 'image-delete':
+      loadRequest('DELETE', `/posts/${fixture.imagePostId}/images/${fixture.imageId}`, {
+        operation: 'image-delete',
+        expected: [204],
+      });
+      break;
+    default:
+      fail(`Unsupported write operation: ${writeOperations[operationIndex]}`);
+  }
+}
+
+export function readFlow(data) {
+  markLoadWindow();
+  const iteration = exec.scenario.iterationInTest;
+  const operationIndex = iteration % readOperations.length;
+  const fixtureIndex = Math.floor(iteration / readOperations.length) % data.fixtures.length;
+  const fixture = data.fixtures[fixtureIndex];
+
+  switch (readOperations[operationIndex]) {
+    case 'member-get':
+      loadRequest('GET', `/v1/users/members/${fixture.owner.id}`, {
+        operation: 'member-get',
+        expected: [200],
+      });
+      break;
+    case 'post-list':
+      loadRequest('GET', '/posts?page=0&size=5', {
+        operation: 'post-list',
+        expected: [200],
+      });
+      break;
+    case 'post-get':
+      loadRequest('GET', `/posts/${fixture.updatePostId}`, {
+        operation: 'post-get',
+        expected: [200],
+      });
+      break;
+    case 'auth-check':
+      loadRequest('GET', '/v1/auth/check', {
+        operation: 'auth-check',
+        expected: [200],
+        token: fixture.ownerTokens.accessToken,
+      });
+      break;
+    case 'friend-applying-list':
+      loadRequest('GET', '/friend-applying', {
+        operation: 'friend-applying-list',
+        expected: [200],
+        token: fixture.acceptTokens.accessToken,
+      });
+      break;
+    case 'friend-relation-list':
+      loadRequest('GET', '/friend-relation', {
+        operation: 'friend-relation-list',
+        expected: [200],
+        token: fixture.ownerTokens.accessToken,
+      });
+      break;
+    default:
+      fail(`Unsupported read operation: ${readOperations[operationIndex]}`);
+  }
+}
+
+export function handleSummary(data) {
+  const startValues = data.metrics.load_window_start_epoch_ms?.values;
+  const endValues = data.metrics.load_window_end_epoch_ms?.values;
+  const loadStartEpochMs = startValues?.min;
+  const loadEndEpochMs = endValues?.max;
+
+  if (!Number.isFinite(loadStartEpochMs) || !Number.isFinite(loadEndEpochMs)) {
+    const noWindow = {
+      error: 'The load scenarios did not emit a measurement window.',
+      runDurationMs: data.state?.testRunDurationMs ?? null,
+    };
+    return {
+      stdout: `${JSON.stringify(noWindow, null, 2)}\n`,
+      '/results/latest.json': JSON.stringify(noWindow, null, 2),
+    };
+  }
+
+  const startMs = Math.floor(loadStartEpochMs);
+  const endMs = Math.ceil(loadEndEpochMs);
+  const grafanaFrom = startMs - 15_000;
+  const grafanaTo = endMs + 15_000;
+  const runId = `load-${startMs}`;
+  const grafanaUrl = `http://localhost:3001/d/board-api-load/board-api-load?from=${grafanaFrom}&to=${grafanaTo}&timezone=browser`;
+  const durationSeconds = (endMs - startMs) / 1000;
+  const writeRequestCount = data.metrics.load_write_http_reqs?.values?.count ?? 0;
+  const readRequestCount = data.metrics.load_read_http_reqs?.values?.count ?? 0;
+  const loadMetrics = {
+    requests: {
+      total: data.metrics.load_http_reqs?.values?.count ?? 0,
+      observedRps: durationSeconds > 0
+        ? (data.metrics.load_http_reqs?.values?.count ?? 0) / durationSeconds
+        : null,
+    },
+    writes: {
+      total: writeRequestCount,
+      observedRps: durationSeconds > 0 ? writeRequestCount / durationSeconds : null,
+    },
+    reads: {
+      total: readRequestCount,
+      observedRps: durationSeconds > 0 ? readRequestCount / durationSeconds : null,
+    },
+    failedRequestRate: data.metrics.load_http_req_failed?.values?.rate ?? null,
+    requestDurationMs: data.metrics.load_http_req_duration?.values ?? null,
+    droppedIterations: data.metrics.dropped_iterations?.values?.count ?? 0,
+  };
+  const report = {
+    runId,
+    scenario: {
+      writesPerSecond: 6,
+      readsPerSecond: 4,
+      totalRequestsPerSecond: 10,
+      duration: DURATION,
+      maxVUs: MAX_VUS,
+    },
+    loadWindow: {
+      startEpochMs: startMs,
+      startUtc: new Date(startMs).toISOString(),
+      endEpochMs: endMs,
+      endUtc: new Date(endMs).toISOString(),
+      grafanaFromEpochMs: grafanaFrom,
+      grafanaToEpochMs: grafanaTo,
+      grafanaUrl,
+    },
+    metrics: loadMetrics,
+  };
+
+  const reportJson = JSON.stringify(report, null, 2);
+  return {
+    stdout: [
+      `Load window (UTC): ${report.loadWindow.startUtc} — ${report.loadWindow.endUtc}`,
+      `Grafana: ${grafanaUrl}`,
+      `Load metrics: ${JSON.stringify(loadMetrics)}`,
+      `Saved: /results/${runId}.json and /results/latest.json`,
+      '',
+    ].join('\n'),
+    [`/results/${runId}.json`]: reportJson,
+    '/results/latest.json': reportJson,
+  };
+}
