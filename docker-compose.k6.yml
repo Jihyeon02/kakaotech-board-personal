@@ -8,10 +8,11 @@ services:
     command: ["run", "/scripts/api-flow.js"]
     environment:
       BASE_URL: ${K6_BASE_URL:-http://backend:8080}
-      K6_DURATION: ${K6_DURATION:-30s}
-      K6_FIXTURE_COUNT: ${K6_FIXTURE_COUNT:-20}
-      K6_MAX_VUS: ${K6_MAX_VUS:-100}
-      K6_INCLUDE_S3: ${K6_INCLUDE_S3:-false}
+      # Keep custom settings outside k6's reserved K6_* runtime-option namespace.
+      LOADTEST_DURATION: ${K6_DURATION:-30s}
+      LOADTEST_FIXTURE_COUNT: ${K6_FIXTURE_COUNT:-20}
+      LOADTEST_MAX_VUS: ${K6_MAX_VUS:-100}
+      LOADTEST_INCLUDE_S3: ${K6_INCLUDE_S3:-false}
     volumes:
       - ./k6:/scripts:ro
       - ./loadtest-results:/results

@@ -74,6 +74,11 @@ management:
       probes:
         enabled: true
 
+server:
+  tomcat:
+    mbeanregistry:
+      enabled: true
+
 logging:
   level:
     org.hibernate.SQL: debug

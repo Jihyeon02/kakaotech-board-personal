@@ -339,7 +339,7 @@ docker compose -f docker-compose.k6.yml run --rm k6
 
 기본 k6 설정은 30초 동안 쓰기 6 RPS와 읽기 4 RPS를 발생시켜 총 10 HTTP 요청/초를 목표로 합니다. 각 iteration은 HTTP 요청 하나만 보내므로 쓰기/읽기 비율이 6:4로 유지됩니다. `K6_MAX_VUS=100`은 두 시나리오가 나눠 쓰는 최대 VU 수이며, 테스트 시작 때 100개를 모두 실행하지 않습니다. 응답이 느리면 목표 RPS를 유지하는 데 필요한 VU만 늘어납니다. 기본 20개 fixture는 30초 실행용입니다. 40초보다 길게 실행할 때는 `K6_FIXTURE_COUNT`도 늘려 주세요.
 
-k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 Prometheus 15초 scrape 간격을 고려해 부하 구간의 앞뒤 15초를 포함합니다. Grafana의 `Board` 폴더에 있는 **Board API Load Test** 대시보드에서 RPS, 5xx, p95 latency, JVM heap, BE 로그를 같은 시간 범위로 볼 수 있습니다.
+k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 **Board API Load Test**와 **Board API USE** Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 부하 구간 앞뒤 15초를 포함하고, Prometheus는 5초 간격으로 수집합니다. Load Test 대시보드는 API별 p50·p95·p99 및 평균 응답시간, RPS, 5xx, JVM heap, BE 로그를 보여줍니다. USE 대시보드는 Tomcat 요청 스레드, Spring 작업 executor, Hikari 커넥션 풀의 사용률·대기·획득 시간·timeout을 보여줍니다. DB/Redis 서버 내부 지표와 Docker 호스트 디스크·네트워크는 현재 수집하지 않습니다.
 
 현재 매핑이 있는 회원·인증, 게시글, 친구 신청·관계 API를 포함합니다. 이미지 API는 실제 S3에 파일을 올리고 삭제하므로 기본 시나리오에서 제외했습니다. 이미지 API도 포함하려면 `.env`에서 `K6_INCLUDE_S3=true`로 바꾸고 Backend Compose의 AWS 설정을 실제 테스트용 S3 버킷으로 지정하세요. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터는 자동 삭제하지 않으므로 테스트 전용 DB 사용을 권장합니다.
 

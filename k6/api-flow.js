@@ -4,11 +4,11 @@ import exec from 'k6/execution';
 import { Counter, Rate, Trend } from 'k6/metrics';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://backend:8080').replace(/\/$/, '');
-const DURATION = __ENV.K6_DURATION || '30s';
+const DURATION = __ENV.LOADTEST_DURATION || '30s';
 const DURATION_MS = parseDurationMs(DURATION);
-const FIXTURE_COUNT = Number(__ENV.K6_FIXTURE_COUNT || 20);
-const INCLUDE_S3 = (__ENV.K6_INCLUDE_S3 || 'false').toLowerCase() === 'true';
-const MAX_VUS = Math.max(2, Number(__ENV.K6_MAX_VUS || 100));
+const FIXTURE_COUNT = Number(__ENV.LOADTEST_FIXTURE_COUNT || 20);
+const INCLUDE_S3 = (__ENV.LOADTEST_INCLUDE_S3 || 'false').toLowerCase() === 'true';
+const MAX_VUS = Math.max(2, Number(__ENV.LOADTEST_MAX_VUS || 100));
 const WRITE_MAX_VUS = Math.max(1, Math.floor(MAX_VUS * 0.6));
 const READ_MAX_VUS = Math.max(1, MAX_VUS - WRITE_MAX_VUS);
 const PASSWORD = 'Load!test123';
@@ -555,6 +555,7 @@ export function handleSummary(data) {
   const grafanaTo = endMs + 15_000;
   const runId = `load-${startMs}`;
   const grafanaUrl = `http://localhost:3001/d/board-api-load/board-api-load?from=${grafanaFrom}&to=${grafanaTo}&timezone=browser`;
+  const grafanaUseUrl = `http://localhost:3001/d/board-api-use/board-api-use?from=${grafanaFrom}&to=${grafanaTo}&timezone=browser`;
   const durationSeconds = (endMs - startMs) / 1000;
   const writeRequestCount = data.metrics.load_write_http_reqs?.values?.count ?? 0;
   const readRequestCount = data.metrics.load_read_http_reqs?.values?.count ?? 0;
@@ -594,6 +595,7 @@ export function handleSummary(data) {
       grafanaFromEpochMs: grafanaFrom,
       grafanaToEpochMs: grafanaTo,
       grafanaUrl,
+      grafanaUseUrl,
     },
     metrics: loadMetrics,
   };
@@ -603,6 +605,7 @@ export function handleSummary(data) {
     stdout: [
       `Load window (UTC): ${report.loadWindow.startUtc} — ${report.loadWindow.endUtc}`,
       `Grafana: ${grafanaUrl}`,
+      `Grafana USE: ${grafanaUseUrl}`,
       `Load metrics: ${JSON.stringify(loadMetrics)}`,
       `Saved: /results/${runId}.json and /results/latest.json`,
       '',
