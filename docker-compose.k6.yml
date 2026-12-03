@@ -13,6 +13,7 @@ services:
       LOADTEST_FIXTURE_COUNT: ${K6_FIXTURE_COUNT:-20}
       LOADTEST_MAX_VUS: ${K6_MAX_VUS:-100}
       LOADTEST_INCLUDE_S3: ${K6_INCLUDE_S3:-false}
+      LOADTEST_MODE: ${K6_MODE:-all}
     volumes:
       - ./k6:/scripts:ro
       - ./loadtest-results:/results

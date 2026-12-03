@@ -60,6 +60,7 @@ services:
       REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-change-before-sharing-1234567890}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      HIBERNATE_SQL_LOG_LEVEL: ${HIBERNATE_SQL_LOG_LEVEL:-WARN}
       AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-local-test-bucket}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-local-test-access-key}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-local-test-secret-key}

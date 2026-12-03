@@ -335,13 +335,21 @@ docker compose -f docker-compose.monitoring.yml up -d
 
 # k6: 실행 후 컨테이너가 종료되는 독립 부하 테스트
 docker compose -f docker-compose.k6.yml run --rm k6
+
+# 다른 API 부하만 측정 (setup 로그인은 토큰 준비용으로 측정 전에 수행)
+K6_MODE=api-only docker compose -f docker-compose.k6.yml run --rm k6
+
+# 로그인 API만 10 RPS로 분리 측정
+K6_MODE=login-only docker compose -f docker-compose.k6.yml run --rm k6
 ```
 
-기본 k6 설정은 30초 동안 쓰기 6 RPS와 읽기 4 RPS를 발생시켜 총 10 HTTP 요청/초를 목표로 합니다. 각 iteration은 HTTP 요청 하나만 보내므로 쓰기/읽기 비율이 6:4로 유지됩니다. `K6_MAX_VUS=100`은 두 시나리오가 나눠 쓰는 최대 VU 수이며, 테스트 시작 때 100개를 모두 실행하지 않습니다. 응답이 느리면 목표 RPS를 유지하는 데 필요한 VU만 늘어납니다. 기본 20개 fixture는 30초 실행용입니다. 40초보다 길게 실행할 때는 `K6_FIXTURE_COUNT`도 늘려 주세요.
+기본 `K6_MODE=all`은 30초 동안 쓰기 6 RPS와 읽기 4 RPS, 총 10 HTTP 요청/초를 목표로 합니다. 쓰기 흐름에 로그인이 포함됩니다. `api-only`는 측정 구간에서 로그인 API를 제외하고, setup에서 인증 토큰을 준비할 때만 로그인합니다. `login-only`는 setup에서 전용 회원만 만든 뒤 로그인만 10 RPS로 발생시킵니다. `K6_MAX_VUS=100`은 최대 VU 수이며 테스트 시작 때 100개를 모두 실행하지 않습니다. 기본 20개 fixture는 30초 실행용입니다. 40초보다 길게 실행할 때는 `K6_FIXTURE_COUNT`도 늘려 주세요.
 
 k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 **Board API Load Test**와 **Board API USE** Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 부하 구간 앞뒤 15초를 포함하고, Prometheus는 5초 간격으로 수집합니다. Load Test 대시보드는 API별 p50·p95·p99 및 평균 응답시간, RPS, 5xx, JVM heap, BE 로그를 보여줍니다. USE 대시보드는 Tomcat 요청 스레드, Spring 작업 executor, Hikari 커넥션 풀의 사용률·대기·획득 시간·timeout을 보여줍니다. DB/Redis 서버 내부 지표와 Docker 호스트 디스크·네트워크는 현재 수집하지 않습니다.
 
 현재 매핑이 있는 회원·인증, 게시글, 친구 신청·관계 API를 포함합니다. 이미지 API는 실제 S3에 파일을 올리고 삭제하므로 기본 시나리오에서 제외했습니다. 이미지 API도 포함하려면 `.env`에서 `K6_INCLUDE_S3=true`로 바꾸고 Backend Compose의 AWS 설정을 실제 테스트용 S3 버킷으로 지정하세요. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터는 자동 삭제하지 않으므로 테스트 전용 DB 사용을 권장합니다.
+
+Alloy는 Docker socket에서 컨테이너 stdout/stderr를 그대로 Loki로 전달하며 로그 내용을 SQL로 필터링하지 않습니다. Spring Boot는 기본적으로 시작·경고·오류를 기록하고, 요청 성공마다 업무 로그를 남기지는 않습니다. SQL만 많아 보였던 것은 Hibernate SQL 로그가 `DEBUG`였기 때문이며, 기본은 `WARN`으로 낮췄습니다. 필요하면 `.env`의 `HIBERNATE_SQL_LOG_LEVEL=DEBUG`로 다시 켤 수 있습니다. k6가 출력하는 Grafana 링크는 부하 시간 범위만 선택하므로 앱 시작 로그는 범위 밖일 수 있습니다. 요청별 지연은 로그 대신 Load Test 대시보드의 API별 histogram 지표에서 보는 편이 부하 측정에 적합합니다.
 
 접속 주소는 API `http://localhost:8080`, Grafana `http://localhost:3001` (`admin` / `local-only-grafana-password`), Prometheus `http://localhost:9090`, Loki `http://localhost:3100`, Alloy UI `http://localhost:12345`입니다. 각 서비스 데이터는 named volume에 저장됩니다. Alloy는 Docker 컨테이너 로그를 읽기 위해 Docker socket을 마운트합니다.
 

@@ -2,15 +2,14 @@ package com.stella.board.user.auth;
 
 import com.stella.board.user.UserRepository;
 import com.stella.board.user.auth.dto.*;
-import com.stella.board.global.exception.GlobalExceptionHandler;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import com.stella.board.user.User;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.client.HttpClientErrorException;
 
-import javax.security.sasl.AuthenticationException;
 import java.time.LocalDateTime;
 
 
@@ -19,22 +18,30 @@ import java.time.LocalDateTime;
 @Validated
 @RequiredArgsConstructor
 public class AuthService {
+    private static final String INVALID_CREDENTIALS = "이메일 또는 비밀번호가 올바르지 않습니다.";
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProvider jwtProvider;
-    private final GlobalExceptionHandler exceptionHandler;
+    private final PasswordEncoder passwordEncoder;
 
 
     // 로그인
     @Transactional
-    public LoginResult login(LoginRequest loginRequest) throws AuthenticationException {
-
-        // 모든 AuthorizedException마다 오류가 떴음 -> 해당 클래스가 존재하지 않았으니까 그래서 만듦 global/exception/AuthorizedException.java
+    public LoginResult login(LoginRequest loginRequest) {
         User user = userRepository.findByEmail(loginRequest.getEmail())
-                .orElseThrow(() -> new AuthenticationException());
+                .orElseThrow(this::invalidCredentials);
 
-        if (!user.getPassword().equals(loginRequest.getPassword())) {
-            throw new AuthenticationException();
+        String storedPassword = user.getPassword();
+        if (isBcryptHash(storedPassword)) {
+            if (!passwordEncoder.matches(loginRequest.getPassword(), storedPassword)) {
+                throw invalidCredentials();
+            }
+        } else if (storedPassword.equals(loginRequest.getPassword())) {
+            // Upgrade accounts created before password hashing was enabled.
+            user.changePassword(passwordEncoder.encode(loginRequest.getPassword()));
+        } else {
+            throw invalidCredentials();
         }
 
         String accessToken = jwtProvider.createAccessToken(
@@ -60,17 +67,21 @@ public class AuthService {
     }
 
     // 액세스 토큰 재발급
+    @Transactional
     public TokenResult refreshAccessToken(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw invalidCredentials();
+        }
+
         RefreshToken saved = refreshTokenRepository.findByToken(refreshToken)
-                .orElseThrow(() -> null);
+                .orElseThrow(this::invalidCredentials);
 
         if (saved.isExpired()) {
-            refreshTokenRepository.delete(saved);
-            throw null;
+            throw invalidCredentials();
         }
 
         User user = userRepository.findById(saved.getUserId())
-                .orElseThrow(() -> null);
+                .orElseThrow(this::invalidCredentials);
 
         String newAccessToken = jwtProvider.createAccessToken(
                 user.getUser_id(),
@@ -90,9 +101,17 @@ public class AuthService {
         );
 
         return new TokenResult(
-                new TokenInfo(newAccessToken, 3600),
+                new TokenInfo(newAccessToken, jwtProvider.getAccessTokenValidityInMilliseconds()),
                 newRefreshToken
         );
+    }
+
+    private boolean isBcryptHash(String value) {
+        return value.startsWith("$2a$") || value.startsWith("$2b$") || value.startsWith("$2y$");
+    }
+
+    private BadCredentialsException invalidCredentials() {
+        return new BadCredentialsException(INVALID_CREDENTIALS);
     }
 
 }

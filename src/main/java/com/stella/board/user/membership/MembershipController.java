@@ -4,6 +4,7 @@ import com.stella.board.user.User;
 import com.stella.board.user.membership.dto.MembershipDto;
 import com.stella.board.user.membership.dto.MembershipReqDto;
 import com.stella.board.user.membership.dto.MembershipUpdateReq;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,7 +21,7 @@ public class MembershipController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public MembershipDto createMembership(@RequestBody  MembershipReqDto membershipReqDto) {
+    public MembershipDto createMembership(@Valid @RequestBody MembershipReqDto membershipReqDto) {
         return membershipService.save(membershipReqDto);
     }
     @DeleteMapping("/{userId}")

@@ -9,6 +9,10 @@ const DURATION_MS = parseDurationMs(DURATION);
 const FIXTURE_COUNT = Number(__ENV.LOADTEST_FIXTURE_COUNT || 20);
 const INCLUDE_S3 = (__ENV.LOADTEST_INCLUDE_S3 || 'false').toLowerCase() === 'true';
 const MAX_VUS = Math.max(2, Number(__ENV.LOADTEST_MAX_VUS || 100));
+const MODE = __ENV.LOADTEST_MODE || 'all';
+if (!['all', 'api-only', 'login-only'].includes(MODE)) {
+  throw new Error(`Unsupported K6_MODE: ${MODE}. Use all, api-only, or login-only.`);
+}
 const WRITE_MAX_VUS = Math.max(1, Math.floor(MAX_VUS * 0.6));
 const READ_MAX_VUS = Math.max(1, MAX_VUS - WRITE_MAX_VUS);
 const PASSWORD = 'Load!test123';
@@ -41,7 +45,7 @@ function parseDurationMs(value) {
 
 function recordLoadResponse(response) {
   loadRequests.add(1);
-  if (exec.scenario.name === 'writes') {
+  if (exec.scenario.name === 'writes' || exec.scenario.name === 'login') {
     loadWriteRequests.add(1);
   } else if (exec.scenario.name === 'reads') {
     loadReadRequests.add(1);
@@ -62,7 +66,6 @@ const writeOperations = [
   'member-create',
   'member-update',
   'member-delete',
-  'login',
   'token-refresh',
   'post-create',
   'post-update',
@@ -73,6 +76,10 @@ const writeOperations = [
   'friend-cancel',
   'friend-delete',
 ];
+
+if (MODE === 'all') {
+  writeOperations.splice(3, 0, 'login');
+}
 
 if (INCLUDE_S3) {
   writeOperations.push('image-upload', 'image-delete');
@@ -87,8 +94,7 @@ const readOperations = [
   'friend-relation-list',
 ];
 
-export const options = {
-  scenarios: {
+const apiScenarios = {
     writes: {
       executor: 'constant-arrival-rate',
       rate: 6,
@@ -109,7 +115,23 @@ export const options = {
       gracefulStop: '5s',
       exec: 'readFlow',
     },
-  },
+};
+
+export const options = {
+  scenarios: MODE === 'login-only'
+    ? {
+      login: {
+        executor: 'constant-arrival-rate',
+        rate: 10,
+        timeUnit: '1s',
+        duration: DURATION,
+        preAllocatedVUs: Math.min(10, MAX_VUS),
+        maxVUs: MAX_VUS,
+        gracefulStop: '5s',
+        exec: 'loginFlow',
+      },
+    }
+    : apiScenarios,
   thresholds: {
     'http_req_failed{phase:load}': ['rate<0.01'],
     dropped_iterations: ['count==0'],
@@ -268,6 +290,14 @@ export function setup() {
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const fixtures = [];
 
+  if (MODE === 'login-only') {
+    const loginUsers = [];
+    for (let i = 0; i < FIXTURE_COUNT; i += 1) {
+      loginUsers.push(registerUser(runId, i, 'login'));
+    }
+    return { runId, loginUsers };
+  }
+
   for (let i = 0; i < FIXTURE_COUNT; i += 1) {
     const owner = registerUser(runId, i, 'owner');
     const disposable = registerUser(runId, i, 'delete');
@@ -334,6 +364,18 @@ export function setup() {
   }
 
   return { runId, fixtures };
+}
+
+export function loginFlow(data) {
+  markLoadWindow();
+  const iteration = exec.scenario.iterationInTest;
+  const user = data.loginUsers[iteration % data.loginUsers.length];
+
+  loadRequest('POST', '/users/login', {
+    operation: 'login',
+    expected: [200],
+    json: { email: user.email, password: PASSWORD },
+  });
 }
 
 function loadRequest(method, path, options = {}) {
@@ -580,13 +622,21 @@ export function handleSummary(data) {
   };
   const report = {
     runId,
-    scenario: {
-      writesPerSecond: 6,
-      readsPerSecond: 4,
-      totalRequestsPerSecond: 10,
-      duration: DURATION,
-      maxVUs: MAX_VUS,
-    },
+    scenario: MODE === 'login-only'
+      ? {
+        mode: MODE,
+        loginRequestsPerSecond: 10,
+        duration: DURATION,
+        maxVUs: MAX_VUS,
+      }
+      : {
+        mode: MODE,
+        writesPerSecond: 6,
+        readsPerSecond: 4,
+        totalRequestsPerSecond: 10,
+        duration: DURATION,
+        maxVUs: MAX_VUS,
+      },
     loadWindow: {
       startEpochMs: startMs,
       startUtc: new Date(startMs).toISOString(),
