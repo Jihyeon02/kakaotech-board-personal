@@ -20,7 +20,7 @@ spring:
 
   web:
     resources:
-      add-mappings: false
+      add-mappings: true
 
   data:
     redis:
@@ -88,3 +88,8 @@ jwt:
   access-token-exp-seconds: 300
   refresh-token-exp-seconds: 12096000
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

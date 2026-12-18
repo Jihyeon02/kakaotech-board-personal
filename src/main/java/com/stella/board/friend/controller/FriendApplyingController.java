@@ -1,6 +1,7 @@
 package com.stella.board.friend.controller;
 
 import com.stella.board.friend.dto.FriendApplyingUserDto;
+import com.stella.board.friend.dto.FriendDto;
 import com.stella.board.friend.service.FriendApplyingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/friend-applying")
+@RequestMapping("/friend-requests")
 @RequiredArgsConstructor
 public class FriendApplyingController {
 
@@ -42,7 +43,7 @@ public class FriendApplyingController {
 
     /** 로그인 사용자가 해당 신청을 수락한다. */
     @PostMapping("/{requestId}/permission")
-    public ResponseEntity<FriendApplyingUserDto> acceptRequest(
+    public ResponseEntity<FriendDto> acceptRequest(
             @AuthenticationPrincipal(expression = "userId") Long receiverId,
             @PathVariable Long requestId
     ) {

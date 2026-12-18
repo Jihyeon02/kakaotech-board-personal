@@ -4,6 +4,7 @@ import com.stella.board.friend.FriendApplying;
 import com.stella.board.friend.FriendRelation;
 import com.stella.board.friend.RequestStatus;
 import com.stella.board.friend.dto.FriendApplyingUserDto;
+import com.stella.board.friend.dto.FriendDto;
 import com.stella.board.friend.repository.FriendApplyingRepository;
 import com.stella.board.friend.repository.FriendRelationRepository;
 import com.stella.board.user.User;
@@ -65,38 +66,48 @@ public class FriendApplyingService {
     // 발신자가 자신이 보낸 대기 중 신청을 취소한다.
     @Transactional
     public FriendApplying deleteFriendApplying(Long senderId, Long receiverId) {
+        // 보낸 사용자와 받은 사용자가 존재하는 사용자인지 검증
         User sender = findUser(senderId, "신청자를 찾을 수 없습니다.");
         User receiver = findUser(receiverId, "상대 사용자를 찾을 수 없습니다.");
 
+        // 친구신청레포에 있는 메소드를 통해 친구신청 대기 중인 건을 찾고 없다면 예외처리
         FriendApplying request = friendApplyingRepository
                 .findBySenderAndReceiverAndStatus(sender, receiver, RequestStatus.WAITING)
                 .orElseThrow(() -> new IllegalStateException("취소할 대기 중인 신청이 없습니다."));
 
+        // 친구 신청 건 제거 -> hard delete 해도 됨
         friendApplyingRepository.delete(request);
         return request;
     }
 
     // 수신자가 신청을 수락하고 친구 관계를 양방향으로 저장한다.
     @Transactional
-    public FriendApplyingUserDto matchingFriendRelation(Long receiverId, Long requestId) {
+    public FriendDto matchingFriendRelation(Long receiverId, Long requestId) {
+        // 신청 받은 유저와 친구 신청 건 존재하는 지 찾기
         User receiver = findUser(receiverId, "신청을 받은 사용자를 찾을 수 없습니다.");
         FriendApplying request = findWaitingRequest(requestId, receiver);
         User sender = request.getSender();
 
+        // 이미 친구인지 친구 관계 레포의 검색 메소드를 사용해서 검증
         boolean alreadyFriends = friendRelationRepository
                 .existsByOwnerAndFriend(sender, receiver);
         if (alreadyFriends) {
             throw new IllegalStateException("이미 친구 관계입니다.");
         }
-
+        // 아니라면 친구 상태 wating-> 수락으로 변경
         request.accept();
-        LocalDateTime createdAt = LocalDateTime.now();
+        LocalDateTime createdAt = LocalDateTime.now(); // 친구가 이루어진 시점 기록
         friendRelationRepository.saveAll(List.of(
                 new FriendRelation(sender, receiver, createdAt),
                 new FriendRelation(receiver, sender, createdAt)
-        ));
+        ));// 양방향으로 Repo에 DB에 두 행 저장하는 쿼리 발생
 
-        return toApplyingUserDto(request);
+        // 신청을 보낸 사람 정보를 친구 DTO로 반환한다
+        return new FriendDto(
+                sender.getUser_id(),
+                sender.getNickname(),
+                sender.getProfile_imageUrl()
+        );
     }
 
     // 현재 사용자에게 들어온 대기 중 신청을 최신순으로 조회한다.
@@ -121,6 +132,7 @@ public class FriendApplyingService {
         return toApplyingUserDto(request);
     }
 
+    // 친구신청 중 검색하는 기능
     private FriendApplying findWaitingRequest(Long requestId, User receiver) {
         FriendApplying request = friendApplyingRepository
                 .findByIdAndReceiver(requestId, receiver)
@@ -132,6 +144,7 @@ public class FriendApplyingService {
         return request;
     }
 
+    // 친구 신청 보낼 때 사용하는 용도의 DTO로 재정의
     private FriendApplyingUserDto toApplyingUserDto(FriendApplying request) {
         User sender = request.getSender();
         return new FriendApplyingUserDto(

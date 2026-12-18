@@ -190,7 +190,7 @@ function registerUser(runId, fixtureIndex, role) {
     friend: 'fr',
     refresh: 'rf',
   }[role];
-  const response = request('POST', '/v1/users/members', {
+  const response = request('POST', '/users/members', {
     operation: 'setup-member-create',
     expected: [201],
     json: {
@@ -238,7 +238,7 @@ function createPost(userId, fixtureIndex, label) {
 }
 
 function createFriendRequest(receiverId, token) {
-  request('POST', `/friend-applying/${receiverId}`, {
+  request('POST', `/friend-requests/${receiverId}`, {
     operation: 'setup-friend-apply',
     expected: [201],
     token,
@@ -246,7 +246,7 @@ function createFriendRequest(receiverId, token) {
 }
 
 function getIncomingRequestId(token) {
-  const response = request('GET', '/friend-applying', {
+  const response = request('GET', '/friend-requests', {
     operation: 'setup-friend-applying-list',
     expected: [200],
     token,
@@ -327,7 +327,7 @@ export function setup() {
     const rejectRequestId = getIncomingRequestId(rejectTokens.accessToken);
     const friendRequestId = getIncomingRequestId(friendTokens.accessToken);
 
-    request('POST', `/friend-applying/${friendRequestId}/permission`, {
+    request('POST', `/friend-requests/${friendRequestId}/permission`, {
       operation: 'setup-friend-accept',
       expected: [200],
       token: friendTokens.accessToken,
@@ -402,7 +402,7 @@ export function writeFlow(data) {
 
   switch (writeOperations[operationIndex]) {
     case 'member-create':
-      loadRequest('POST', '/v1/users/members', {
+      loadRequest('POST', '/users/members', {
         operation: 'member-create',
         expected: [201],
         json: {
@@ -414,7 +414,7 @@ export function writeFlow(data) {
       });
       break;
     case 'member-update':
-      loadRequest('PUT', `/v1/users/members/${fixture.owner.id}`, {
+      loadRequest('PUT', `/users/members/${fixture.owner.id}`, {
         operation: 'member-update',
         expected: [200],
         json: {
@@ -424,7 +424,7 @@ export function writeFlow(data) {
       });
       break;
     case 'member-delete':
-      loadRequest('DELETE', `/v1/users/members/${fixture.disposable.id}`, {
+      loadRequest('DELETE', `/users/members/${fixture.disposable.id}`, {
         operation: 'member-delete',
         expected: [200],
       });
@@ -474,35 +474,35 @@ export function writeFlow(data) {
       });
       break;
     case 'friend-apply':
-      loadRequest('POST', `/friend-applying/${fixture.applyTarget.id}`, {
+      loadRequest('POST', `/friend-requests/${fixture.applyTarget.id}`, {
         operation: 'friend-apply',
         expected: [201],
         token: fixture.ownerTokens.accessToken,
       });
       break;
     case 'friend-accept':
-      loadRequest('POST', `/friend-applying/${fixture.acceptRequestId}/permission`, {
+      loadRequest('POST', `/friend-requests/${fixture.acceptRequestId}/permission`, {
         operation: 'friend-accept',
         expected: [200],
         token: fixture.acceptTokens.accessToken,
       });
       break;
     case 'friend-reject':
-      loadRequest('POST', `/friend-applying/${fixture.rejectRequestId}/rejection`, {
+      loadRequest('POST', `/friend-requests/${fixture.rejectRequestId}/rejection`, {
         operation: 'friend-reject',
         expected: [200],
         token: fixture.rejectTokens.accessToken,
       });
       break;
     case 'friend-cancel':
-      loadRequest('DELETE', `/friend-applying/${fixture.cancelTarget.id}`, {
+      loadRequest('DELETE', `/friend-requests/${fixture.cancelTarget.id}`, {
         operation: 'friend-cancel',
         expected: [204],
         token: fixture.ownerTokens.accessToken,
       });
       break;
     case 'friend-delete':
-      loadRequest('DELETE', `/friend-relation/${fixture.friendTarget.id}`, {
+      loadRequest('DELETE', `/friend-relations/${fixture.friendTarget.id}`, {
         operation: 'friend-delete',
         expected: [200],
         token: fixture.ownerTokens.accessToken,
@@ -531,7 +531,7 @@ export function readFlow(data) {
 
   switch (readOperations[operationIndex]) {
     case 'member-get':
-      loadRequest('GET', `/v1/users/members/${fixture.owner.id}`, {
+      loadRequest('GET', `/users/members/${fixture.owner.id}`, {
         operation: 'member-get',
         expected: [200],
       });
@@ -549,21 +549,21 @@ export function readFlow(data) {
       });
       break;
     case 'auth-check':
-      loadRequest('GET', '/v1/auth/check', {
+      loadRequest('GET', '/auth/check', {
         operation: 'auth-check',
         expected: [200],
         token: fixture.ownerTokens.accessToken,
       });
       break;
     case 'friend-applying-list':
-      loadRequest('GET', '/friend-applying', {
+      loadRequest('GET', '/friend-requests', {
         operation: 'friend-applying-list',
         expected: [200],
         token: fixture.acceptTokens.accessToken,
       });
       break;
     case 'friend-relation-list':
-      loadRequest('GET', '/friend-relation', {
+      loadRequest('GET', '/friend-relations', {
         operation: 'friend-relation-list',
         expected: [200],
         token: fixture.ownerTokens.accessToken,

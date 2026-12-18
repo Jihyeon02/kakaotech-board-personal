@@ -37,4 +37,12 @@ public class FriendRelationController {
     ) {
         return ResponseEntity.ok(friendRelationService.deleteFriend(ownerId, friendUserId));
     }
+
+    @GetMapping("/{friendNickName}")
+    public ResponseEntity<FriendDto> getFriendOne(
+            @AuthenticationPrincipal(expression = "userId") Long ownerId,
+            @PathVariable String friendNickName
+    ){
+        return ResponseEntity.ok(friendRelationService.IsMyFriend(ownerId, friendNickName));
+    }
 }

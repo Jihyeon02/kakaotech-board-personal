@@ -3,6 +3,7 @@ package com.stella.board.friend.service;
 import com.stella.board.friend.FriendRelation;
 import com.stella.board.friend.dto.FriendDto;
 import com.stella.board.friend.dto.FriendListDto;
+import com.stella.board.friend.exception.FriendRelationNotFoundException;
 import com.stella.board.friend.repository.FriendRelationRepository;
 import com.stella.board.user.User;
 import com.stella.board.user.UserRepository;
@@ -81,8 +82,8 @@ class FriendRelationServiceTest {
                 .thenReturn(false);
 
         assertThatThrownBy(() -> service.deleteFriend(OWNER_ID, FRIEND_ID))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("친구 관계를 찾을 수 없습니다.");
+                .isInstanceOf(FriendRelationNotFoundException.class)
+                .hasMessage("친구 관계를 찾을 수 없습니다. nickname=friend");
 
         verify(friendRelationRepository, never()).deleteByOwnerAndFriend(owner, friend);
         verify(friendRelationRepository, never()).deleteByOwnerAndFriend(friend, owner);

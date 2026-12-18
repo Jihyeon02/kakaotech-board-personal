@@ -2,6 +2,7 @@ package com.stella.board.global.exception;
 
 import com.stella.board.global.ErrorCode;
 import com.stella.board.global.response.ErrorResponse;
+import com.stella.board.friend.exception.FriendRelationNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
@@ -27,6 +28,14 @@ public class GlobalExceptionHandler {
     // 조회하려는 데이터가 존재하지 않는 경우 404 응답을 반환한다.
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ErrorResponse> handleNotFoundException(NoSuchElementException ex) {
+        return toResponseEntity(NOT_FOUND, ex.getMessage());
+    }
+
+    // 친구 삭제 요청에서 관계를 찾지 못했을 때, 전용 예외를 404 응답으로 변환한다.
+    @ExceptionHandler(FriendRelationNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleFriendRelationNotFoundException(
+            FriendRelationNotFoundException ex
+    ) {
         return toResponseEntity(NOT_FOUND, ex.getMessage());
     }
 

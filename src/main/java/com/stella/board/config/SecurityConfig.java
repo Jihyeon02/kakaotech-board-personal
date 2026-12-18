@@ -46,13 +46,15 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/v1/auth/check",
-                                "/api/friends",
-                                "/api/friends/**",
-                                "/api/friend-requests",
-                                "/api/friend-requests/**",
-                                "/friend-applying",
-                                "/friend-applying/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/auth/check",
+                                "/friend-requests",
+                                "/friend-requests/**",
                                 "/friend-relation",
                                 "/friend-relation/**"
                         ).authenticated()

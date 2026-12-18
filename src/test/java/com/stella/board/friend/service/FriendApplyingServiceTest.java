@@ -4,6 +4,7 @@ import com.stella.board.friend.FriendApplying;
 import com.stella.board.friend.FriendRelation;
 import com.stella.board.friend.RequestStatus;
 import com.stella.board.friend.dto.FriendApplyingUserDto;
+import com.stella.board.friend.dto.FriendDto;
 import com.stella.board.friend.repository.FriendApplyingRepository;
 import com.stella.board.friend.repository.FriendRelationRepository;
 import com.stella.board.user.User;
@@ -169,12 +170,10 @@ class FriendApplyingServiceTest {
                 .existsByOwnerAndFriend(sender, receiver))
                 .thenReturn(false);
 
-        FriendApplyingUserDto accepted = service.matchingFriendRelation(RECEIVER_ID, REQUEST_ID);
+        FriendDto accepted = service.matchingFriendRelation(RECEIVER_ID, REQUEST_ID);
 
         assertThat(request.getStatus()).isEqualTo(RequestStatus.ACCEPTED);
-        assertThat(accepted.senderId()).isEqualTo(SENDER_ID);
-        assertThat(accepted.senderNickname()).isEqualTo("sender");
-        assertThat(accepted.status()).isEqualTo(RequestStatus.ACCEPTED);
+        assertThat(accepted).isEqualTo(new FriendDto(SENDER_ID, "sender", "sender.png"));
         verify(friendRelationRepository).saveAll(argThat(relations -> {
             List<FriendRelation> rows = new ArrayList<>();
             relations.forEach(rows::add);
