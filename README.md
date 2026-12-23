@@ -327,31 +327,65 @@ docker compose up -d --build --remove-orphans
 curl http://localhost:8080/actuator/health
 ```
 
-모니터링과 k6는 필요할 때만 각각 시작합니다. k6는 시작 전 테스트 사용자·게시글·친구 신청 데이터를 만들며, 이 초기화 API 요청은 쓰기/읽기 부하 비율과 부하 측정치에서 제외됩니다.
+모니터링과 k6는 필요할 때만 각각 시작합니다. k6는 시작 전 테스트 사용자·게시글·친구 신청 데이터와 사진 삭제용 S3 이미지를 준비하며, 이 초기화 API 요청은 쓰기/읽기 부하 비율과 부하 측정치에서 제외됩니다.
 
 ```bash
-# PLG: Grafana, Loki, Prometheus, Grafana Alloy
+# Grafana, Loki, Prometheus, Grafana Alloy, MySQL Exporter
 docker compose -f docker-compose.monitoring.yml up -d
 
-# k6: 실행 후 컨테이너가 종료되는 독립 부하 테스트
+# k6 기본 시나리오. 게시글·친구·사진 기능을 총 10 RPS로 측정
 docker compose -f docker-compose.k6.yml run --rm k6
+
+# 회원·인증까지 넓게 섞은 API 부하
+K6_MODE=all docker compose -f docker-compose.k6.yml run --rm k6
 
 # 다른 API 부하만 측정 (setup 로그인은 토큰 준비용으로 측정 전에 수행)
 K6_MODE=api-only docker compose -f docker-compose.k6.yml run --rm k6
 
 # 로그인 API만 10 RPS로 분리 측정
 K6_MODE=login-only docker compose -f docker-compose.k6.yml run --rm k6
+
+# 회원가입 1건과 가입 직후 로그인·access JWT 발급 확인
+docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 ```
 
-기본 `K6_MODE=all`은 30초 동안 쓰기 6 RPS와 읽기 4 RPS, 총 10 HTTP 요청/초를 목표로 합니다. 쓰기 흐름에 로그인이 포함됩니다. `api-only`는 측정 구간에서 로그인 API를 제외하고, setup에서 인증 토큰을 준비할 때만 로그인합니다. `login-only`는 setup에서 전용 회원만 만든 뒤 로그인만 10 RPS로 발생시킵니다. `K6_MAX_VUS=100`은 최대 VU 수이며 테스트 시작 때 100개를 모두 실행하지 않습니다. 기본 20개 fixture는 30초 실행용입니다. 40초보다 길게 실행할 때는 `K6_FIXTURE_COUNT`도 늘려 주세요.
+기본 `K6_MODE=main`은 게시글 생성·수정·삭제, 친구 신청·수락·거절·취소·삭제, 사진 업로드·삭제를 쓰기 6 RPS로 실행하고, 게시글 목록·단건과 친구 신청·목록·닉네임 단건 조회를 읽기 4 RPS로 실행해 총 10 HTTP 요청/초를 목표로 합니다. 사진 기능은 S3를 사용하므로 유효한 테스트 버킷과 AWS 자격 증명이 필요합니다. `all`은 회원·인증까지 포함하는 더 넓은 API 혼합 부하이며, 쓰기 흐름에 로그인이 포함됩니다. `api-only`는 측정 구간에서 로그인 API를 제외하고, setup에서 인증 토큰을 준비할 때만 로그인합니다. `login-only`는 setup에서 전용 회원만 만든 뒤 로그인만 10 RPS로 발생시킵니다. `K6_MAX_VUS=100`은 최대 VU 수이며 테스트 시작 때 100개를 모두 실행하지 않습니다. 기본 20개 fixture는 30초 실행용입니다. 더 오래 실행할 때는 필요한 fixture 수를 늘려 주세요. 스크립트가 측정 전에 fixture 부족 여부를 확인합니다.
 
-k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 **Board API Load Test**와 **Board API USE** Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 부하 구간 앞뒤 15초를 포함하고, Prometheus는 5초 간격으로 수집합니다. Load Test 대시보드는 API별 p50·p95·p99 및 평균 응답시간, RPS, 5xx, JVM heap, BE 로그를 보여줍니다. USE 대시보드는 Tomcat 요청 스레드, Spring 작업 executor, Hikari 커넥션 풀의 사용률·대기·획득 시간·timeout을 보여줍니다. DB/Redis 서버 내부 지표와 Docker 호스트 디스크·네트워크는 현재 수집하지 않습니다.
+`main`은 사진 API를 활성화하며 `K6_INCLUDE_S3` 값과 무관하게 업로드·삭제를 포함합니다. 테스트 과정에서 S3 객체와 DB 데이터가 남을 수 있으므로 테스트 전용 DB와 버킷을 사용하세요. `all`에서만 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다.
 
-현재 매핑이 있는 회원·인증, 게시글, 친구 신청·관계 API를 포함합니다. 이미지 API는 실제 S3에 파일을 올리고 삭제하므로 기본 시나리오에서 제외했습니다. 이미지 API도 포함하려면 `.env`에서 `K6_INCLUDE_S3=true`로 바꾸고 Backend Compose의 AWS 설정을 실제 테스트용 S3 버킷으로 지정하세요. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터는 자동 삭제하지 않으므로 테스트 전용 DB 사용을 권장합니다.
+`signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 500ms 사전 확인 설정입니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
+
+k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 **Board API Load Test**와 **Board API USE** Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 부하 구간 앞뒤 15초를 포함하고, Prometheus는 5초 간격으로 수집합니다. Load Test 대시보드는 API별 p50·p95·p99 및 평균 응답시간, RPS, 5xx, JVM heap, BE 로그를 보여줍니다. USE 대시보드는 Tomcat 요청 스레드, Spring 작업 executor, Hikari 커넥션 풀의 사용률·대기·획득 시간·timeout을 보여줍니다. MySQL exporter와 **Board MySQL** 대시보드는 쿼리율, 연결 사용률, 실행 중 스레드, slow query 지표를 보여줍니다. Redis 내부 지표와 Docker 호스트 디스크·네트워크는 수집하지 않습니다.
+
+현재 매핑이 있는 게시글, 친구 신청·관계, 사진 업로드·삭제 API를 `main` 시나리오에서 측정합니다. 사진 API는 실제 S3를 사용하므로 `main`에는 유효한 테스트용 AWS 버킷과 자격 증명이 필요합니다. `all`에서는 `.env`의 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터와 S3 객체는 자동 삭제하지 않으므로 테스트 전용 DB와 버킷을 사용하세요.
 
 Alloy는 Docker socket에서 컨테이너 stdout/stderr를 그대로 Loki로 전달하며 로그 내용을 SQL로 필터링하지 않습니다. Spring Boot는 기본적으로 시작·경고·오류를 기록하고, 요청 성공마다 업무 로그를 남기지는 않습니다. SQL만 많아 보였던 것은 Hibernate SQL 로그가 `DEBUG`였기 때문이며, 기본은 `WARN`으로 낮췄습니다. 필요하면 `.env`의 `HIBERNATE_SQL_LOG_LEVEL=DEBUG`로 다시 켤 수 있습니다. k6가 출력하는 Grafana 링크는 부하 시간 범위만 선택하므로 앱 시작 로그는 범위 밖일 수 있습니다. 요청별 지연은 로그 대신 Load Test 대시보드의 API별 histogram 지표에서 보는 편이 부하 측정에 적합합니다.
 
-접속 주소는 API `http://localhost:8080`, Grafana `http://localhost:3001` (`admin` / `local-only-grafana-password`), Prometheus `http://localhost:9090`, Loki `http://localhost:3100`, Alloy UI `http://localhost:12345`입니다. 각 서비스 데이터는 named volume에 저장됩니다. Alloy는 Docker 컨테이너 로그를 읽기 위해 Docker socket을 마운트합니다.
+접속 주소는 API `http://localhost:8080`, Grafana `http://localhost:3001` (`admin` / `local-only-grafana-password`), Prometheus `http://localhost:9090`, Loki `http://localhost:3100`, Alloy UI `http://localhost:12345`입니다. MySQL exporter는 `board-api` 네트워크 안에서만 Prometheus에 노출합니다. 시작 시 `mysql-exporter-init` 작업이 `MYSQL_EXPORTER_PASSWORD`로 제한 권한 계정을 생성하거나 갱신하며, 사용자 동시 연결은 3개로 제한합니다. 각 서비스 데이터는 named volume에 저장됩니다. Alloy는 Docker 컨테이너 로그를 읽기 위해 Docker socket을 마운트합니다.
+
+### 맥북에서 EC2 지표 보기
+
+EC2에는 API·MySQL과 MySQL exporter를 두고, Prometheus·Grafana는 맥북의 `docker-compose.monitoring.local.yml`에서 실행할 수 있습니다. exporter 포트는 EC2의 loopback에만 바인딩되며 아래 SSH 터널을 통해 맥북에서 접근합니다. MySQL 포트는 외부에 열지 않습니다. EC2 `.env`의 `MYSQL_EXPORTER_PASSWORD`는 SQL 초기화 스크립트에서 안전하게 처리할 수 있도록 영숫자 값으로 설정합니다. 예를 들면 `openssl rand -hex 24`로 만들 수 있습니다.
+
+```bash
+# 필요할 때만 로컬 Grafana 설정 파일을 만들고 비밀번호를 설정
+[ -f .env.monitoring ] || cp ops/monitoring/monitoring.env.example .env.monitoring
+
+# 터미널 1. .env.monitoring에 적힌 EC2 SSH 접속값으로 터널 시작
+./ops/monitoring/open-ec2-tunnel.sh
+
+# 터미널 2. 맥북에서 모니터링 시작
+docker compose --env-file .env.monitoring -f docker-compose.monitoring.local.yml up -d
+```
+
+EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. CD는 API Compose와 함께 MySQL exporter를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus가 SSH 터널을 통해 백엔드 Actuator와 MySQL exporter를 수집합니다. 이 구성은 메트릭 중심이며 EC2 컨테이너 로그는 맥북 Loki로 전달하지 않습니다.
+
+k6도 맥북에서 실행할 때는 `.env.k6`의 `K6_BASE_URL=http://host.docker.internal:18080`을 사용합니다. SSH 터널과 로컬 모니터링을 먼저 시작한 뒤 아래처럼 실행합니다. `.env.k6`는 Git에 커밋하지 않습니다.
+
+```bash
+docker network inspect board-api >/dev/null 2>&1 || docker network create board-api
+docker compose --env-file .env.k6 -f docker-compose.k6.yml run --rm k6
+```
 
 각 프로젝트는 별도로 종료합니다.
 
@@ -360,7 +394,7 @@ docker compose down
 docker compose -f docker-compose.monitoring.yml down
 ```
 
-기존 Compose에서 실행하던 Prometheus·Grafana 컨테이너는 API Compose를 `--remove-orphans`로 갱신할 때 제거됩니다. 이 동작은 기존 named volume은 지우지 않습니다. 부하 측정에서는 모니터링 컨테이너의 CPU 사용량을 제한했지만, 같은 PC의 CPU·메모리와 Docker 네트워크를 공유하므로 완전히 영향이 없어지지는 않습니다. API 처리량 기준만 잴 때는 PLG를 내리고 k6만 실행하세요.
+API와 모니터링은 별도 Compose 프로젝트입니다. API Compose의 `--remove-orphans`는 모니터링 프로젝트의 컨테이너나 volume을 제거하지 않습니다. 모니터링 컨테이너에는 CPU·메모리 상한을 두었지만 같은 호스트 자원을 사용하므로 측정에 영향이 남을 수 있습니다. EC2 용량 한계를 잴 때는 exporter만 남기고 Prometheus·Grafana·Loki를 별도 모니터링 호스트로 옮기는 구성이 더 정확합니다.
 
 Docker Hub의 BE 이미지를 실행하려면 다음처럼 로컬 빌드를 끕니다.
 
@@ -371,7 +405,7 @@ BACKEND_IMAGE=jihyeon02/board-backend BACKEND_IMAGE_TAG=latest \
 
 로컬 설정을 바꾸려면 `.env.example`을 `.env`로 복사해 값을 수정하면 됩니다. 기본 AWS 값은 앱 시작에만 쓰는 개발용 값이라 S3 이미지 업로드 API에는 실제 AWS 설정이 필요합니다. Compose는 `MYSQL_PASSWORD`를 백엔드의 `DB_PASSWORD`로 전달합니다.
 
-CI 성공 후 Docker Hub에는 백엔드 이미지가 커밋 SHA와 `latest` 태그로 발행됩니다. 백엔드 CD는 Docker가 설치된 PC의 self-hosted runner에서 API Compose 프로젝트만 갱신합니다. 설정에는 `DOCKERHUB_TOKEN` secret과 호스트 `.env` 경로를 담은 `BOARD_DEPLOY_ENV_FILE` variable이 필요합니다. 모니터링과 k6 Compose 프로젝트는 CD 배포에 포함되지 않습니다. FE 저장소의 CD는 FE 이미지만 Docker Hub에 발행합니다.
+CI 성공 후 Docker Hub에는 백엔드 이미지가 커밋 SHA와 `latest` 태그로 발행됩니다. CD는 Docker가 설치된 EC2의 self-hosted runner에서 체크아웃한 `docker-compose.yml`을 사용해 API와 MySQL exporter를 함께 갱신합니다. Compose 파일을 EC2에 별도로 복사할 필요는 없습니다. 설정에는 `DOCKERHUB_TOKEN` secret과 호스트 `.env` 경로를 담은 `BOARD_DEPLOY_ENV_FILE` variable이 필요합니다. Prometheus·Grafana는 로컬 맥북에서 별도로 실행하고 k6는 CD에서 실행하지 않습니다. FE 저장소의 CD는 FE 이미지만 Docker Hub에 발행합니다.
 
 ## 주요 설계와 트러블슈팅
 
