@@ -353,7 +353,7 @@ docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 
 `main`은 사진 API를 활성화하며 `K6_INCLUDE_S3` 값과 무관하게 업로드·삭제를 포함합니다. 테스트 과정에서 S3 객체와 DB 데이터가 남을 수 있으므로 테스트 전용 DB와 버킷을 사용하세요. `all`에서만 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다.
 
-`signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 500ms 사전 확인 설정입니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
+`signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 1초 사전 확인 설정입니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
 
 k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고 실행별 결과가 저장됩니다. Prometheus는 기본 5초 간격으로 수집합니다. Load Test 대시보드는 API 지연시간, RPS, 5xx, JVM 지표를 보여주며 USE 대시보드는 Tomcat·Spring executor·Hikari 풀을 보여줍니다. **Board MySQL**은 쿼리율·연결·slow query를, **Board Containers**는 EC2 Compose 컨테이너별 CPU·메모리 working set·네트워크·파일시스템 I/O를 보여줍니다. Redis 내부 지표와 호스트 전체 디스크·네트워크는 수집하지 않습니다.
 
