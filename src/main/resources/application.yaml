@@ -85,7 +85,7 @@ logging:
 
 jwt:
   secret: ${JWT_SECRET}
-  access-token-exp-seconds: 300
+  access-token-exp-seconds: ${JWT_ACCESS_TOKEN_EXP_SECONDS:1800}
   refresh-token-exp-seconds: 12096000
 
 springdoc:
