@@ -342,9 +342,6 @@ K6_MODE=all docker compose -f docker-compose.k6.yml run --rm k6
 # 다른 API 부하만 측정 (setup 로그인은 토큰 준비용으로 측정 전에 수행)
 K6_MODE=api-only docker compose -f docker-compose.k6.yml run --rm k6
 
-# 고정 100 VU로 조회 API 부하 측정
-K6_MODE=read-vus K6_MAX_VUS=100 docker compose -f docker-compose.k6.yml run --rm k6
-
 # 로그인 API만 10 RPS로 분리 측정
 K6_MODE=login-only docker compose -f docker-compose.k6.yml run --rm k6
 
@@ -352,7 +349,7 @@ K6_MODE=login-only docker compose -f docker-compose.k6.yml run --rm k6
 docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 ```
 
-기본 `K6_MODE=main`은 게시글 생성·수정·삭제, 친구 신청·수락·거절·취소·삭제, 사진 업로드·삭제를 쓰기 6 RPS로 실행하고, 게시글 목록·단건과 친구 신청·목록·닉네임 단건 조회를 읽기 4 RPS로 실행해 총 10 HTTP 요청/초를 목표로 합니다. 사진 기능은 S3를 사용하므로 유효한 테스트 버킷과 AWS 자격 증명이 필요합니다. `all`은 회원·인증까지 포함하는 더 넓은 API 혼합 부하이며, 쓰기 흐름에 로그인이 포함됩니다. `api-only`는 측정 구간에서 로그인 API를 제외하고, setup에서 인증 토큰을 준비할 때만 로그인합니다. `read-vus`는 조회 API만 반복 호출하며 `K6_MAX_VUS`만큼의 VU를 실행 시간 내내 유지합니다. 쓰기 시나리오가 아니므로 fixture를 재사용할 수 있고, `K6_FIXTURE_COUNT=1`이면 setup에서 테스트 계정 10개와 조회용 데이터를 한 세트만 준비합니다. `login-only`는 setup에서 전용 회원만 만든 뒤 로그인만 10 RPS로 발생시킵니다. 다른 모드에서 `K6_MAX_VUS=100`은 최대 VU 수이며 테스트 시작 때 100개를 모두 실행하지 않습니다. 기본 20개 fixture는 30초 쓰기 실행용입니다. 더 오래 실행할 때는 필요한 fixture 수를 늘려 주세요. 스크립트가 측정 전에 fixture 부족 여부를 확인합니다.
+기본 `K6_MODE=main`은 게시글 생성·수정·삭제, 친구 신청·수락·거절·취소·삭제, 사진 업로드·삭제를 쓰기 6 RPS로 실행하고, 게시글 목록·단건과 친구 신청·목록·닉네임 단건 조회를 읽기 4 RPS로 실행해 총 10 HTTP 요청/초를 목표로 합니다. 사진 기능은 S3를 사용하므로 유효한 테스트 버킷과 AWS 자격 증명이 필요합니다. `all`은 회원·인증까지 포함하는 더 넓은 API 혼합 부하이며, 쓰기 흐름에 로그인이 포함됩니다. `api-only`는 측정 구간에서 로그인 API를 제외하고, setup에서 인증 토큰을 준비할 때만 로그인합니다. `login-only`는 setup에서 전용 회원만 만든 뒤 로그인만 10 RPS로 발생시킵니다. `K6_MAX_VUS=100`은 최대 VU 수이며 테스트 시작 때 100개를 모두 실행하지 않습니다. 기본 20개 fixture는 30초 실행용입니다. 더 오래 실행할 때는 필요한 fixture 수를 늘려 주세요. 스크립트가 측정 전에 fixture 부족 여부를 확인합니다.
 
 `main`은 사진 API를 활성화하며 `K6_INCLUDE_S3` 값과 무관하게 업로드·삭제를 포함합니다. 테스트 과정에서 S3 객체와 DB 데이터가 남을 수 있으므로 테스트 전용 DB와 버킷을 사용하세요. `all`에서만 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다.
 

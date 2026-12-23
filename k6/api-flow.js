@@ -7,8 +7,8 @@ const BASE_URL = (__ENV.BASE_URL || 'http://backend:8080').replace(/\/$/, '');
 const DURATION = __ENV.LOADTEST_DURATION || '30s';
 const DURATION_MS = parseDurationMs(DURATION);
 const MODE = __ENV.LOADTEST_MODE || 'main';
-if (!['all', 'api-only', 'login-only', 'main', 'read-vus', 'signup-only'].includes(MODE)) {
-  throw new Error(`Unsupported K6_MODE: ${MODE}. Use all, api-only, login-only, main, read-vus, or signup-only.`);
+if (!['all', 'api-only', 'login-only', 'main', 'signup-only'].includes(MODE)) {
+  throw new Error(`Unsupported K6_MODE: ${MODE}. Use all, api-only, login-only, main, or signup-only.`);
 }
 const FIXTURE_COUNT = Number(__ENV.LOADTEST_FIXTURE_COUNT || 20);
 const SIGNUP_RATE = Math.max(1, Math.floor(Number(__ENV.LOADTEST_SIGNUP_RATE || 1)));
@@ -166,17 +166,7 @@ export const options = {
           exec: 'signupFlow',
         },
       }
-      : MODE === 'read-vus'
-        ? {
-          reads: {
-            executor: 'constant-vus',
-            vus: MAX_VUS,
-            duration: DURATION,
-            gracefulStop: '5s',
-            exec: 'readFlow',
-          },
-        }
-        : apiScenarios,
+      : apiScenarios,
   thresholds: {
     'http_req_failed{phase:load}': ['rate<0.01'],
     dropped_iterations: ['count==0'],
@@ -350,7 +340,7 @@ export function setup() {
     fail('K6_FIXTURE_COUNT must be a positive integer');
   }
 
-  if (MODE !== 'login-only' && MODE !== 'signup-only' && MODE !== 'read-vus') {
+  if (MODE !== 'login-only' && MODE !== 'signup-only') {
     const requiredFixtureCount = Math.ceil(
       (DURATION_MS / 1000 * WRITE_RATE) / writeOperations.length,
     );
@@ -822,13 +812,6 @@ export function handleSummary(data) {
           duration: DURATION,
           maxVUs: MAX_VUS,
         }
-        : MODE === 'read-vus'
-          ? {
-            mode: MODE,
-            focus: 'read-only APIs with fixed concurrent VUs',
-            vus: MAX_VUS,
-            duration: DURATION,
-          }
         : {
         mode: MODE,
         focus: MODE === 'main' ? 'posts, friends, and images' : 'all configured APIs',
