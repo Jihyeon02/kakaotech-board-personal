@@ -8,7 +8,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -285,37 +285,6 @@
           "mode": "single"
         }
       }
-    },
-    {
-      "id": 5,
-      "title": "Container logs",
-      "type": "logs",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 24,
-        "x": 0,
-        "y": 36
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "{job=\"docker\",source=\"ec2\",container=~\"${container:regex}\"}"
-        }
-      ],
-      "options": {
-        "showTime": true,
-        "showLabels": false,
-        "showCommonLabels": false,
-        "wrapLogMessage": true,
-        "prettifyLogMessage": false,
-        "enableLogDetails": true,
-        "dedupStrategy": "none",
-        "sortOrder": "Descending"
-      }
     }
   ],
   "annotations": {
@@ -335,38 +304,6 @@
         "definition": "label_values(http_server_requests_seconds_count{job=\"board-backend\",uri!~\"/actuator.*\"}, uri)",
         "query": {
           "query": "label_values(http_server_requests_seconds_count{job=\"board-backend\",uri!~\"/actuator.*\"}, uri)",
-          "refId": "StandardVariableQuery"
-        },
-        "refresh": 1,
-        "sort": 1,
-        "regex": "",
-        "includeAll": true,
-        "allValue": ".*",
-        "multi": true,
-        "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
-        "options": [],
-        "hide": 0,
-        "skipUrlSync": false
-      },
-      {
-        "name": "container",
-        "label": "Container",
-        "type": "query",
-        "datasource": {
-          "type": "loki",
-          "uid": "loki"
-        },
-        "definition": "label_values({job=\"docker\",source=\"ec2\"}, container)",
-        "query": {
-          "query": "label_values({job=\"docker\",source=\"ec2\"}, container)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 1,
