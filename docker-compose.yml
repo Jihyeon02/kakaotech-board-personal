@@ -75,6 +75,40 @@ services:
     networks:
       - api
 
+  mysql-exporter-init:
+    image: mysql:8.0
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-board_root_local_password}
+      MYSQL_EXPORTER_PASSWORD: ${MYSQL_EXPORTER_PASSWORD:-board_exporter_local_password}
+    volumes:
+      - ./ops/monitoring/mysql-exporter-init.sh:/init.sh:ro
+    command: ["sh", "/init.sh"]
+    network_mode: service:mysql
+
+  mysql-exporter:
+    image: prom/mysqld-exporter:v0.21.0
+    restart: unless-stopped
+    command:
+      - --mysqld.address=mysql:3306
+      - --mysqld.username=mysql_exporter
+    environment:
+      MYSQLD_EXPORTER_PASSWORD: ${MYSQL_EXPORTER_PASSWORD:-board_exporter_local_password}
+    depends_on:
+      mysql-exporter-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:9104:9104"
+    cpus: 0.25
+    mem_limit: 128m
+    labels:
+      monitoring: enabled
+    networks:
+      - api
+
 volumes:
   mysql_data:
   redis_data:
