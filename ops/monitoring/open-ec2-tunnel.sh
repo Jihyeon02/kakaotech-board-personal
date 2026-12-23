@@ -29,7 +29,8 @@ set -- \
   -o ServerAliveCountMax=3 \
   -L 127.0.0.1:18080:127.0.0.1:8080 \
   -L 127.0.0.1:19104:127.0.0.1:9104 \
-  -L 127.0.0.1:19105:127.0.0.1:8081
+  -L 127.0.0.1:19105:127.0.0.1:8081 \
+  -R 127.0.0.1:13100:127.0.0.1:3100
 if [ -n "$identity_file" ]; then
   if [ ! -f "$identity_file" ]; then
     echo "SSH identity file not found: $identity_file" >&2
@@ -40,6 +41,16 @@ fi
 
 port_is_listening() {
   lsof -nP -t -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+remote_loki_forward_is_ready() {
+  if [ -n "$identity_file" ]; then
+    ssh -i "$identity_file" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
+      "$target" 'curl --max-time 3 -fsS http://127.0.0.1:13100/ready >/dev/null'
+  else
+    ssh -o BatchMode=yes -o ConnectTimeout=3 \
+      "$target" 'curl --max-time 3 -fsS http://127.0.0.1:13100/ready >/dev/null'
+  fi
 }
 
 if port_is_listening 18080 || port_is_listening 19104 || port_is_listening 19105; then
@@ -56,7 +67,12 @@ if port_is_listening 18080 || port_is_listening 19104 || port_is_listening 19105
       if curl --max-time 3 -fsS http://127.0.0.1:19105/metrics 2>/dev/null \
         | grep -q '^container_cpu_usage_seconds_total'; then
         echo "cAdvisor is also responding on 127.0.0.1:19105."
-        exit 0
+        if remote_loki_forward_is_ready; then
+          echo "The reverse SSH tunnel to local Loki is also responding on EC2 port 13100."
+          exit 0
+        fi
+        echo "This SSH tunnel predates the Loki reverse forward. Stop it, start local Loki, then restart this script to add 127.0.0.1:13100 on EC2." >&2
+        exit 1
       fi
       echo "cAdvisor is unavailable through 127.0.0.1:19105. Check that the EC2 Compose deployment includes cadvisor and that it is running." >&2
       exit 1
@@ -69,5 +85,10 @@ if port_is_listening 18080 || port_is_listening 19104 || port_is_listening 19105
   exit 1
 fi
 
-echo "Opening SSH tunnels to the EC2 backend and MySQL exporter. Keep this terminal open."
+if ! curl --max-time 3 -fsS http://127.0.0.1:3100/ready >/dev/null 2>&1; then
+  echo "Local Loki is not responding on 127.0.0.1:3100. Start docker-compose.monitoring.local.yml before opening the SSH tunnel." >&2
+  exit 1
+fi
+
+echo "Opening SSH tunnels for backend metrics and container logs. Keep this terminal open."
 exec ssh "$@" "$target"
