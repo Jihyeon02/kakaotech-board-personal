@@ -353,7 +353,7 @@ docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 
 `main`은 사진 API를 활성화하며 `K6_INCLUDE_S3` 값과 무관하게 업로드·삭제를 포함합니다. 테스트 과정에서 S3 객체와 DB 데이터가 남을 수 있으므로 테스트 전용 DB와 버킷을 사용하세요. `all`에서만 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다.
 
-`signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 500ms 사전 확인 설정입니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
+`signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 1초, 최대 2 VU 사전 확인 설정입니다. 가입과 로그인 응답 시간이 도착 간격을 넘더라도 iteration 누락을 줄이기 위해 VU 여유를 둡니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
 
 k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고 실행별 결과가 저장됩니다. Prometheus는 기본 5초 간격으로 수집합니다. Load Test 대시보드는 API 지연시간, RPS, 5xx, JVM 지표를 보여주며 USE 대시보드는 Tomcat·Spring executor·Hikari 풀을 보여줍니다. **Board MySQL**은 쿼리율·연결·slow query를, **Board Containers**는 EC2 Compose 컨테이너별 CPU·메모리 working set·네트워크·파일시스템 I/O를 보여줍니다. Redis 내부 지표와 호스트 전체 디스크·네트워크는 수집하지 않습니다.
 
@@ -365,20 +365,20 @@ Alloy는 Docker socket에서 컨테이너 stdout/stderr를 그대로 Loki로 전
 
 ### 맥북에서 EC2 지표 보기
 
-EC2에는 API·MySQL·MySQL Exporter·cAdvisor를 두고 Prometheus·Grafana·Loki는 맥북의 `docker-compose.monitoring.local.yml`에서 실행합니다. Exporter와 cAdvisor 포트는 EC2 loopback에만 바인딩하고 SSH 터널로 맥북 Prometheus에 연결합니다. cAdvisor는 컨테이너 CPU·메모리 등 지표를 읽기 위해 호스트 경로를 읽기 전용으로 마운트하며 `privileged`로 실행됩니다. MySQL 포트는 외부에 열지 않습니다. EC2 `.env`의 `MYSQL_EXPORTER_PASSWORD`는 SQL 초기화 스크립트에서 안전하게 처리할 수 있도록 영숫자 값으로 설정합니다. 예를 들면 `openssl rand -hex 24`로 만들 수 있습니다.
+EC2에는 API·MySQL·MySQL Exporter·cAdvisor와 Docker 로그 수집용 Alloy를 두고 Prometheus·Grafana·Loki는 맥북의 `docker-compose.monitoring.local.yml`에서 실행합니다. Exporter와 cAdvisor 포트는 EC2 loopback에만 바인딩하고 SSH 터널로 맥북 Prometheus에 연결합니다. Alloy는 `monitoring=enabled` 라벨이 있는 컨테이너만 수집하고, `container` 및 Compose 서비스 라벨을 붙여 SSH reverse tunnel을 통해 맥북 Loki로 보냅니다. cAdvisor는 컨테이너 CPU·메모리 등 지표를 읽기 위해 호스트 경로를 읽기 전용으로 마운트하며 `privileged`로 실행됩니다. MySQL 포트는 외부에 열지 않습니다. EC2 `.env`의 `MYSQL_EXPORTER_PASSWORD`는 SQL 초기화 스크립트에서 안전하게 처리할 수 있도록 영숫자 값으로 설정합니다. 예를 들면 `openssl rand -hex 24`로 만들 수 있습니다.
 
 ```bash
 # 필요할 때만 로컬 Grafana 설정 파일을 만들고 비밀번호를 설정
 [ -f .env.monitoring ] || cp ops/monitoring/monitoring.env.example .env.monitoring
 
-# 터미널 1. .env.monitoring에 적힌 EC2 SSH 접속값으로 터널 시작
-./ops/monitoring/open-ec2-tunnel.sh
-
-# 터미널 2. 맥북에서 모니터링 시작
+# 터미널 1. 맥북에서 Prometheus, Grafana, Loki 시작
 docker compose --env-file .env.monitoring -f docker-compose.monitoring.local.yml up -d
+
+# 터미널 2. 로컬 Loki를 EC2 Alloy에 연결하고 메트릭 터널 시작
+./ops/monitoring/open-ec2-tunnel.sh
 ```
 
-EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. CD는 API Compose와 함께 MySQL exporter와 cAdvisor를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus가 SSH 터널을 통해 백엔드 Actuator·MySQL exporter·cAdvisor를 수집합니다. 이 구성은 메트릭 중심이며 EC2 컨테이너 로그는 맥북 Loki로 전달하지 않습니다.
+EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. 다음 CD 배포부터 API Compose와 함께 MySQL exporter·cAdvisor·Alloy를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus는 SSH 터널을 통해 백엔드 Actuator·MySQL exporter·cAdvisor를 수집하고, 맥북 Grafana의 **Board API Load Test** 대시보드에서는 `Container` 변수로 backend·mysql·redis·exporter별 로그를 고를 수 있습니다. 로그를 보려면 로컬 Loki와 SSH 터널이 실행 중이어야 합니다. CD deploy workflow는 main에 반영된 뒤 실행되므로, 아직 배포되지 않은 동안에는 Alloy가 시작되지 않습니다.
 
 k6도 맥북에서 실행할 때는 `.env.k6`의 `K6_BASE_URL=http://host.docker.internal:18080`을 사용합니다. SSH 터널과 로컬 모니터링을 먼저 시작한 뒤 아래처럼 실행합니다. `.env.k6`는 Git에 커밋하지 않습니다.
 

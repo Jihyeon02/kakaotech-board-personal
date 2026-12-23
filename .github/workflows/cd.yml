@@ -108,14 +108,21 @@ jobs:
           docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" up -d --no-build --remove-orphans
 
           attempt=0
+          backend_ready=false
           while [ "$attempt" -lt 30 ]; do
             if curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then
               echo "Backend API is responding"
-              exit 0
+              backend_ready=true
+              break
             fi
             attempt=$((attempt + 1))
             sleep 2
           done
 
-          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" logs --tail=100 backend || true
-          exit 1
+          if [ "$backend_ready" != true ]; then
+            docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" logs --tail=100 backend || true
+            exit 1
+          fi
+
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" -f docker-compose.alloy.ec2.yml pull
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" -f docker-compose.alloy.ec2.yml up -d

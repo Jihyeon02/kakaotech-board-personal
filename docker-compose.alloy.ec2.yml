@@ -1,0 +1,22 @@
+name: board-ec2-logs
+
+services:
+  alloy:
+    image: grafana/alloy:v1.22.0
+    restart: unless-stopped
+    user: "0:0"
+    network_mode: host
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.ec2-local-loki.alloy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./ops/monitoring/alloy/config.ec2-local-loki.alloy:/etc/alloy/config.ec2-local-loki.alloy:ro
+      - alloy_ec2_data:/var/lib/alloy/data
+    cpus: 0.25
+    mem_limit: 128m
+
+volumes:
+  alloy_ec2_data:
