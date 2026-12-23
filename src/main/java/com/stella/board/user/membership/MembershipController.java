@@ -1,15 +1,14 @@
 package com.stella.board.user.membership;
 
-import com.stella.board.user.User;
 import com.stella.board.user.membership.dto.MembershipDto;
 import com.stella.board.user.membership.dto.MembershipReqDto;
 import com.stella.board.user.membership.dto.MembershipUpdateReq;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
-@RequestMapping("/v1/users/members")
+@RequestMapping("/users/members")
 public class MembershipController {
     private final MembershipService membershipService;
 
@@ -18,7 +17,8 @@ public class MembershipController {
     }
 
     @PostMapping
-    public MembershipDto createMembership(@RequestBody  MembershipReqDto membershipReqDto) {
+    @ResponseStatus(HttpStatus.CREATED)
+    public MembershipDto createMembership(@Valid @RequestBody MembershipReqDto membershipReqDto) {
         return membershipService.save(membershipReqDto);
     }
     @DeleteMapping("/{userId}")
@@ -39,4 +39,3 @@ public class MembershipController {
     }
 
 }
-

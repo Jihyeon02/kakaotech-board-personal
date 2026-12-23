@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 
 // 교재에 있던 코드
 @Entity(name = "refresh_tokens")
+@Table(indexes = @Index(name = "idx_refresh_tokens_user_id", columnList = "user_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefreshToken {

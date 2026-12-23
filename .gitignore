@@ -38,3 +38,10 @@ out/
 
 ### application ###
 src/main/resources/application-local.yaml
+
+.env
+.env.*
+!.env.example
+
+# Local load-test captures (summaries may contain short-lived test credentials)
+loadtest-results/

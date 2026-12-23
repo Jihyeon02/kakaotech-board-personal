@@ -6,6 +6,7 @@ import com.stella.board.user.membership.dto.MembershipDto;
 import com.stella.board.user.membership.dto.MembershipReqDto;
 import com.stella.board.user.membership.dto.MembershipUpdateReq;
 import jakarta.transaction.Transactional;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -13,16 +14,18 @@ import java.util.Optional;
 @Service
 public class MembershipService {
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public MembershipService(UserRepository userRepository) {
+    public MembershipService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
 
     @Transactional
     // 회원가입 - save
     public MembershipDto save(MembershipReqDto reqDto) {
-        User user = new User(null, reqDto.email(), reqDto.password(), reqDto.nickname(),
+        User user = new User(null, reqDto.email(), passwordEncoder.encode(reqDto.password()), reqDto.nickname(),
                 reqDto.profile_imageUrl());
 
         User new_user = userRepository.save(user);
@@ -38,28 +41,29 @@ public class MembershipService {
     }
 
     public MembershipDto getMembership(Long userId) {
-        userRepository.findById(userId);
-        return MembershipDto.of(userRepository.findById(userId).get());
+        return userRepository.findById(userId)
+                .map(MembershipDto::of)
+                .orElseThrow();
     }
 
     @Transactional
     // 회원정보 수정 (nickname) - 단건 조회 이후 nickname 수정이 있는데 이걸 하나의 Update 메소드에 적용하나? -> 단건 조회 분리하고 수정한 데이터 옮기는걸 분리하는 게 맞나
     public MembershipDto updateNickname(Long userId, MembershipUpdateReq dto) {
-        Optional<User> user = userRepository.findById(userId); // 기존 데이터 단건 조회로 불러와서 엔티티에 담기
-        // Dto로 가져온 값 담기 <- 요청으로 받아온 데이터
+        Optional<User> user = userRepository.findById(userId);
         String new_nickname = dto.nickname();
-        //String new_profile_image_url = dto.profile_image_url();
-
-        // 닉네임 바뀌었는지 검증
-        // 바뀌었으면 값 수정해서 Entity에 담기
-        if(new_nickname != null && !new_nickname.equals(user.get().getNickname())) {
-            MembershipDto membershipDto = new MembershipDto(userId, user.get().getEmail(), user.get().getPassword(), new_nickname, user.get().getProfile_imageUrl());
-            User updateUser = new User(userId, membershipDto.email(),membershipDto.password(), membershipDto.nickname(), membershipDto.profile_imageUrl());
-            userRepository.save(updateUser);
-
-            return MembershipDto.of(updateUser);
+        User currentUser = user.orElseThrow();
+        if (new_nickname == null || new_nickname.equals(currentUser.getNickname())) {
+            return MembershipDto.of(currentUser);
         }
-        return null; // 예외처리 추후에 넣어야 함.
+
+        User updateUser = new User(
+                userId,
+                currentUser.getEmail(),
+                currentUser.getPassword(),
+                new_nickname,
+                currentUser.getProfile_imageUrl()
+        );
+        return MembershipDto.of(userRepository.save(updateUser));
 
     }
 

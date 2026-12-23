@@ -1,6 +1,6 @@
-name: Backend-CD
+name: Publish and deploy Docker Compose
 
-run-name: Deploy ${{ github.event.workflow_run.head_sha }} to EC2
+run-name: Publish and deploy ${{ github.event.workflow_run.head_sha }}
 
 on:
   workflow_run:
@@ -18,24 +18,23 @@ permissions:
 env:
   IMAGE_NAME: jihyeon02/board-backend
   IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
-  CONTAINER_NAME: board-backend
 
 jobs:
-  deploy:
+  publish:
     if: >
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main'
-
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
 
     steps:
-      - name: Repository checkout
+      - name: Check out the tested revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.IMAGE_TAG }}
 
-      - name: Download backend JAR artifact
+      - name: Download backend JAR
         uses: actions/download-artifact@v4
         with:
           name: backend-jar
@@ -43,118 +42,77 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Check downloaded artifact
-        run: |
-          echo "Downloaded JAR files:"
-          ls -al build/libs
-
-      # 이미지 push를 위해 GitHub Actions Runner에서는 로그인 필요
-      - name: Docker Hub login
+      - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
           username: jihyeon02
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Set up QEMU for ARM64 image build
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push Docker image
+      - name: Build and push backend image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
+          platforms: linux/amd64,linux/arm64
           tags: |
             ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
-            ${{ env.IMAGE_NAME }}:${{ env.IMAGE_SHA_TAG }}
             ${{ env.IMAGE_NAME }}:latest
-            cache-from: type=gha
-            cache-to: type=gha,mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      # Public 이미지는 EC2에서 로그인 없이 pull 가능
-      - name: Deploy container to EC2
-        uses: appleboy/ssh-action@v1.2.0
+  deploy:
+    needs: publish
+    runs-on: self-hosted
+    timeout-minutes: 15
+    concurrency:
+      group: board-docker-compose-deploy
+      cancel-in-progress: false
 
-        env:
-          IMAGE_NAME: jihyeon02/board-backend
-          IMAGE_TAG: dev-${{ github.event.workflow_run.run_number }}
-          IMAGE_SHA_TAG: sha-${{ github.event.workflow_run.head_sha }}
-          CONTAINER_NAME: board-backend
+    env:
+      BACKEND_IMAGE: jihyeon02/board-backend
+      BACKEND_IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+      BOARD_DEPLOY_ENV_FILE: ${{ vars.BOARD_DEPLOY_ENV_FILE }}
 
+    steps:
+      - name: Check out Compose configuration
+        uses: actions/checkout@v4
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USERNAME }}
-          key: ${{ secrets.EC2_PRIVATE_KEY }}
+          ref: ${{ github.event.workflow_run.head_sha }}
 
-          envs: IMAGE_NAME,IMAGE_TAG,CONTAINER_NAME
-          command_timeout: 10m
-
-          script: |
-            set -eu
-
-            echo "이미지 다운로드: $IMAGE_NAME:$IMAGE_TAG"
-            docker pull "$IMAGE_NAME:$IMAGE_TAG"
-
-            echo "기존 컨테이너 제거"
-            docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
-
-            echo "새 컨테이너 실행"
-            docker run -d \
-              --name "$CONTAINER_NAME" \
-              --restart unless-stopped \
-              -p 8080:8080 \
-              -v /home/ubuntu/app/application.yml:/app/config/application.yml:ro \
-              -e SPRING_CONFIG_ADDITIONAL_LOCATION=file:/app/config/application.yml \
-              "$IMAGE_NAME:$IMAGE_TAG"
-
-            echo "컨테이너 실행 확인"
-            sleep 10
-
-            if ! docker ps \
-              --filter "name=^/${CONTAINER_NAME}$" \
-              --filter "status=running" \
-              --format '{{.Names}}' |
-              grep -Fx "$CONTAINER_NAME"; then
-
-              echo "컨테이너 실행 실패"
-              docker logs "$CONTAINER_NAME" || true
-              exit 1      # Public 이미지는 EC2에서 로그인 없이 pull 가능
-      - name: Deploy container to EC2
-        uses: appleboy/ssh-action@v1.2.0
-
-        env:
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
-          IMAGE_TAG: ${{ env.IMAGE_TAG }}
-          CONTAINER_NAME: ${{ env.CONTAINER_NAME }}
-
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USERNAME }}
-          key: ${{ secrets.EC2_PRIVATE_KEY }}
+          username: jihyeon02
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-          envs: IMAGE_NAME,IMAGE_TAG,CONTAINER_NAME
-          command_timeout: 10m
+      - name: Pull application images and start the stack
+        run: |
+          set -eu
+          : "${BOARD_DEPLOY_ENV_FILE:?Set the BOARD_DEPLOY_ENV_FILE repository variable to the absolute path of the host .env file}"
+          test -f "$BOARD_DEPLOY_ENV_FILE"
 
-          script: |
-            set -eu
+          docker network inspect board-api >/dev/null 2>&1 || docker network create board-api
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" pull backend
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" up -d --no-build --remove-orphans
 
-            cd /home/ubuntu/app
-
-            export IMAGE_NAME IMAGE_TAG
-
-            docker compose pull springboot
-            docker compose up -d
-
-            echo "컨테이너 실행 확인"
-            sleep 10
-
-            if [ -z "$(docker compose ps --status running -q springboot)" ]; then
-              echo "Spring Boot 컨테이너 실행 실패"
-              docker compose logs springboot || true
-              exit 1
+          attempt=0
+          while [ "$attempt" -lt 30 ]; do
+            if curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then
+              echo "Backend API is responding"
+              exit 0
             fi
+            attempt=$((attempt + 1))
+            sleep 2
+          done
 
-            echo "사용하지 않는 이미지 정리"
-            docker image prune -f
-
-            echo "배포 완료: $IMAGE_NAME:$IMAGE_TAG"
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" logs --tail=100 backend || true
+          exit 1

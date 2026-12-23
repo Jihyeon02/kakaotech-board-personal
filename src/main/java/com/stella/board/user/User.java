@@ -1,5 +1,6 @@
 package com.stella.board.user;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.annotation.Nullable;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
@@ -23,7 +24,7 @@ public class User {
     @NotNull @Column(unique = true)
     private String email;
 
-    @Size(min = 8, max = 20) @NotNull
+    @NotNull @Column(nullable = false)
     private String password;
 
     @Size(max = 10) @NotNull @Column(unique = true)
@@ -41,6 +42,15 @@ public class User {
         this.password = password;
         this.nickname = nickname;
         this.profile_imageUrl = profile_imageUrl;
+    }
+
+    @JsonIgnore
+    public String getPassword() {
+        return password;
+    }
+
+    public void changePassword(String password) {
+        this.password = password;
     }
 
 

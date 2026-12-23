@@ -2,47 +2,94 @@ spring:
   application:
     name: board
 
+  config:
+    import:
+      - optional:file:.env[.properties]
+
   profiles:
-    active: local
+    active: ${SPRING_PROFILES_ACTIVE:local}
 
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: ${DB_URL}
-    # url: jdbc:mysql://127.0.0.1:3306/test_db
-    username: root
-    password: ${DB_PASSWORD}
-    # password: ${{ secrets.CI_DB_PASSWORD }}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD:}
 
   mvc:
     throw-exception-if-no-handler-found: true
 
   web:
     resources:
-      add-mappings: false
+      add-mappings: true
 
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  cache:
+    type: redis
+    redis:
+      time-to-live: 10m
+      cache-null-values: false
 
   jpa:
-    show-sql: true
+    show-sql: ${JPA_SHOW_SQL:false}
     database-platform: org.hibernate.dialect.MySQLDialect
     database: mysql
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${JPA_DDL_AUTO:update}
     properties:
       hibernate:
         format_sql: true
         use_sql_comments: true
 
+cloud:
+  aws:
+    s3:
+      bucket: ${AWS_BUCKET_NAME}
+    credentials:
+      access-key: ${AWS_ACCESS_KEY_ID}
+      secret-key: ${AWS_SECRET_ACCESS_KEY}
+    region:
+      static: ${AWS_REGION:ap-northeast-2}
+      auto: false
+    stack:
+      auto: false
+
+management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus
+
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+
+server:
+  tomcat:
+    mbeanregistry:
+      enabled: true
 
 logging:
   level:
-    org.hibernate.SQL: debug
+    org.hibernate.SQL: ${HIBERNATE_SQL_LOG_LEVEL:WARN}
 
 jwt:
   secret: ${JWT_SECRET}
   access-token-exp-seconds: 300
   refresh-token-exp-seconds: 12096000
 
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
