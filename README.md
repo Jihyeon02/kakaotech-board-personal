@@ -355,7 +355,7 @@ docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 
 `signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 500ms 사전 확인 설정입니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
 
-k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 **Board API Load Test**와 **Board API USE** Grafana 바로가기 URL이 출력되고, 실행별 결과와 최신 결과가 각각 `loadtest-results/load-<시작 epoch>.json`, `loadtest-results/latest.json`에 저장됩니다. 링크는 부하 구간 앞뒤 15초를 포함하고, Prometheus는 5초 간격으로 수집합니다. Load Test 대시보드는 API별 p50·p95·p99 및 평균 응답시간, RPS, 5xx, JVM heap, BE 로그를 보여줍니다. USE 대시보드는 Tomcat 요청 스레드, Spring 작업 executor, Hikari 커넥션 풀의 사용률·대기·획득 시간·timeout을 보여줍니다. MySQL exporter와 **Board MySQL** 대시보드는 쿼리율, 연결 사용률, 실행 중 스레드, slow query 지표를 보여줍니다. Redis 내부 지표와 Docker 호스트 디스크·네트워크는 수집하지 않습니다.
+k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고 실행별 결과가 저장됩니다. Prometheus는 기본 5초 간격으로 수집합니다. Load Test 대시보드는 API 지연시간, RPS, 5xx, JVM 지표를 보여주며 USE 대시보드는 Tomcat·Spring executor·Hikari 풀을 보여줍니다. **Board MySQL**은 쿼리율·연결·slow query를, **Board Containers**는 EC2 Compose 컨테이너별 CPU·메모리 working set·네트워크·파일시스템 I/O를 보여줍니다. Redis 내부 지표와 호스트 전체 디스크·네트워크는 수집하지 않습니다.
 
 현재 매핑이 있는 게시글, 친구 신청·관계, 사진 업로드·삭제 API를 `main` 시나리오에서 측정합니다. 사진 API는 실제 S3를 사용하므로 `main`에는 유효한 테스트용 AWS 버킷과 자격 증명이 필요합니다. `all`에서는 `.env`의 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터와 S3 객체는 자동 삭제하지 않으므로 테스트 전용 DB와 버킷을 사용하세요.
 
@@ -365,7 +365,7 @@ Alloy는 Docker socket에서 컨테이너 stdout/stderr를 그대로 Loki로 전
 
 ### 맥북에서 EC2 지표 보기
 
-EC2에는 API·MySQL과 MySQL exporter를 두고, Prometheus·Grafana는 맥북의 `docker-compose.monitoring.local.yml`에서 실행할 수 있습니다. exporter 포트는 EC2의 loopback에만 바인딩되며 아래 SSH 터널을 통해 맥북에서 접근합니다. MySQL 포트는 외부에 열지 않습니다. EC2 `.env`의 `MYSQL_EXPORTER_PASSWORD`는 SQL 초기화 스크립트에서 안전하게 처리할 수 있도록 영숫자 값으로 설정합니다. 예를 들면 `openssl rand -hex 24`로 만들 수 있습니다.
+EC2에는 API·MySQL·MySQL Exporter·cAdvisor를 두고 Prometheus·Grafana·Loki는 맥북의 `docker-compose.monitoring.local.yml`에서 실행합니다. Exporter와 cAdvisor 포트는 EC2 loopback에만 바인딩하고 SSH 터널로 맥북 Prometheus에 연결합니다. cAdvisor는 컨테이너 CPU·메모리 등 지표를 읽기 위해 호스트 경로를 읽기 전용으로 마운트하며 `privileged`로 실행됩니다. MySQL 포트는 외부에 열지 않습니다. EC2 `.env`의 `MYSQL_EXPORTER_PASSWORD`는 SQL 초기화 스크립트에서 안전하게 처리할 수 있도록 영숫자 값으로 설정합니다. 예를 들면 `openssl rand -hex 24`로 만들 수 있습니다.
 
 ```bash
 # 필요할 때만 로컬 Grafana 설정 파일을 만들고 비밀번호를 설정
@@ -378,7 +378,7 @@ EC2에는 API·MySQL과 MySQL exporter를 두고, Prometheus·Grafana는 맥북�
 docker compose --env-file .env.monitoring -f docker-compose.monitoring.local.yml up -d
 ```
 
-EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. CD는 API Compose와 함께 MySQL exporter를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus가 SSH 터널을 통해 백엔드 Actuator와 MySQL exporter를 수집합니다. 이 구성은 메트릭 중심이며 EC2 컨테이너 로그는 맥북 Loki로 전달하지 않습니다.
+EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. CD는 API Compose와 함께 MySQL exporter와 cAdvisor를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus가 SSH 터널을 통해 백엔드 Actuator·MySQL exporter·cAdvisor를 수집합니다. 이 구성은 메트릭 중심이며 EC2 컨테이너 로그는 맥북 Loki로 전달하지 않습니다.
 
 k6도 맥북에서 실행할 때는 `.env.k6`의 `K6_BASE_URL=http://host.docker.internal:18080`을 사용합니다. SSH 터널과 로컬 모니터링을 먼저 시작한 뒤 아래처럼 실행합니다. `.env.k6`는 Git에 커밋하지 않습니다.
 
@@ -394,7 +394,7 @@ docker compose down
 docker compose -f docker-compose.monitoring.yml down
 ```
 
-API와 모니터링은 별도 Compose 프로젝트입니다. API Compose의 `--remove-orphans`는 모니터링 프로젝트의 컨테이너나 volume을 제거하지 않습니다. 모니터링 컨테이너에는 CPU·메모리 상한을 두었지만 같은 호스트 자원을 사용하므로 측정에 영향이 남을 수 있습니다. EC2 용량 한계를 잴 때는 exporter만 남기고 Prometheus·Grafana·Loki를 별도 모니터링 호스트로 옮기는 구성이 더 정확합니다.
+API와 모니터링은 별도 Compose 프로젝트입니다. API Compose의 `--remove-orphans`는 맥북 모니터링 프로젝트의 컨테이너나 volume을 제거하지 않습니다. Prometheus·Grafana·Loki는 맥북 자원을 쓰고, EC2의 cAdvisor와 MySQL exporter도 일부 자원을 사용하므로 부하 측정값에 영향이 있을 수 있습니다. EC2 용량 한계를 엄밀히 측정할 때는 cAdvisor를 포함한 exporter를 제외하고 별도 모니터링 호스트를 사용하는 편이 정확합니다.
 
 Docker Hub의 BE 이미지를 실행하려면 다음처럼 로컬 빌드를 끕니다.
 
