@@ -355,7 +355,7 @@ docker compose --env-file .env.k6.signup -f docker-compose.k6.yml run --rm k6
 
 `signup-only`는 fixture 계정을 만들지 않고, 설정한 `K6_SIGNUP_RATE`로 신규 가입 후 로그인 응답의 access JWT를 확인합니다. `.env.k6.signup`은 초당 1건, 1초, 최대 2 VU 사전 확인 설정입니다. 가입과 로그인 응답 시간이 도착 간격을 넘더라도 iteration 누락을 줄이기 위해 VU 여유를 둡니다. 성공한 회원은 DB에 남으므로 실제 가입 부하는 `K6_SIGNUP_RATE`와 `K6_DURATION`을 조정해 별도로 올리고 테스트 전용 DB를 사용하세요.
 
-k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고 실행별 결과가 저장됩니다. Prometheus는 기본 5초 간격으로 수집합니다. Load Test 대시보드는 API 지연시간, RPS, 5xx, JVM 지표를 보여주며 USE 대시보드는 Tomcat·Spring executor·Hikari 풀을 보여줍니다. **Board MySQL**은 쿼리율·연결·slow query를, **Board Containers**는 EC2 Compose 컨테이너별 CPU·메모리 working set·네트워크·파일시스템 I/O를 보여줍니다. Redis 내부 지표와 호스트 전체 디스크·네트워크는 수집하지 않습니다.
+k6가 실제 부하 시나리오의 시작·종료 시각을 UTC와 epoch ms로 자동 기록합니다. 실행이 끝나면 터미널에 Grafana 바로가기 URL이 출력되고 실행별 결과가 저장됩니다. Prometheus는 기본 5초 간격으로 수집합니다. Load Test 대시보드는 API 지연시간, RPS, 5xx, JVM 지표를 보여주며 USE 대시보드는 Tomcat·Spring executor·Hikari 풀을 보여줍니다. **Board MySQL**은 쿼리율·연결·slow query를, **Board Containers**는 EC2 Compose 컨테이너별 CPU·메모리 working set·네트워크·파일시스템 I/O를 보여줍니다. **Board Container Logs**는 backend·MySQL·Redis·MySQL Exporter·cAdvisor 로그를 각 패널에 분리해 보여줍니다. Redis 내부 지표와 호스트 전체 디스크·네트워크는 수집하지 않습니다.
 
 현재 매핑이 있는 게시글, 친구 신청·관계, 사진 업로드·삭제 API를 `main` 시나리오에서 측정합니다. 사진 API는 실제 S3를 사용하므로 `main`에는 유효한 테스트용 AWS 버킷과 자격 증명이 필요합니다. `all`에서는 `.env`의 `K6_INCLUDE_S3=true`로 사진 API를 추가할 수 있습니다. 검색·댓글·좋아요는 현재 코드에 HTTP Controller 매핑이 없어 시나리오에 포함하지 않았습니다. 부하 테스트 데이터와 S3 객체는 자동 삭제하지 않으므로 테스트 전용 DB와 버킷을 사용하세요.
 
@@ -378,7 +378,7 @@ docker compose --env-file .env.monitoring -f docker-compose.monitoring.local.yml
 ./ops/monitoring/open-ec2-tunnel.sh
 ```
 
-EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. 다음 CD 배포부터 API Compose와 함께 MySQL exporter·cAdvisor·Alloy를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus는 SSH 터널을 통해 백엔드 Actuator·MySQL exporter·cAdvisor를 수집하고, 맥북 Grafana의 **Board API Load Test** 대시보드에서는 `Container` 변수로 backend·mysql·redis·exporter별 로그를 고를 수 있습니다. 로그를 보려면 로컬 Loki와 SSH 터널이 실행 중이어야 합니다. CD deploy workflow는 main에 반영된 뒤 실행되므로, 아직 배포되지 않은 동안에는 Alloy가 시작되지 않습니다.
+EC2의 `.env`에는 `MYSQL_EXPORTER_PASSWORD`를 설정해야 합니다. 다음 CD 배포부터 API Compose와 함께 MySQL exporter·cAdvisor·Alloy를 EC2 self-hosted runner에서 실행합니다. 맥북 Prometheus는 SSH 터널을 통해 백엔드 Actuator·MySQL exporter·cAdvisor를 수집합니다. **Board Container Logs**에서는 컨테이너별 로그를 각각의 패널에서 확인할 수 있습니다. 로그를 보려면 로컬 Loki와 SSH 터널이 실행 중이어야 합니다. CD deploy workflow는 main에 반영된 뒤 실행되므로, 아직 배포되지 않은 동안에는 Alloy가 시작되지 않습니다.
 
 k6도 맥북에서 실행할 때는 `.env.k6`의 `K6_BASE_URL=http://host.docker.internal:18080`을 사용합니다. SSH 터널과 로컬 모니터링을 먼저 시작한 뒤 아래처럼 실행합니다. `.env.k6`는 Git에 커밋하지 않습니다.
 
