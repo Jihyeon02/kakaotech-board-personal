@@ -12,6 +12,10 @@ scrape_configs:
     static_configs:
       - targets: ["host.docker.internal:19104"]
 
+  - job_name: board-cadvisor
+    static_configs:
+      - targets: ["host.docker.internal:19105"]
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
