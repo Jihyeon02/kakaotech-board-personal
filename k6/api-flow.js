@@ -140,6 +140,7 @@ const apiScenarios = {
 };
 
 export const options = {
+  setupTimeout: '30m',
   scenarios: MODE === 'login-only'
     ? {
       login: {
