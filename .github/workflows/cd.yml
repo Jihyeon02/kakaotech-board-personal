@@ -99,9 +99,12 @@ jobs:
           set -eu
           : "${BOARD_DEPLOY_ENV_FILE:?Set the BOARD_DEPLOY_ENV_FILE repository variable to the absolute path of the host .env file}"
           test -f "$BOARD_DEPLOY_ENV_FILE"
+          test -f ops/monitoring/mysql-exporter-init.sh
 
           docker network inspect board-api >/dev/null 2>&1 || docker network create board-api
           docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" pull backend
+          # Remove a previously failed one-shot container so its old bind-mount target cannot be reused.
+          docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" rm -f mysql-exporter-init
           docker compose --env-file "$BOARD_DEPLOY_ENV_FILE" up -d --no-build --remove-orphans
 
           attempt=0

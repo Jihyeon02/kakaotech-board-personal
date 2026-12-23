@@ -6,14 +6,18 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 const BASE_URL = (__ENV.BASE_URL || 'http://backend:8080').replace(/\/$/, '');
 const DURATION = __ENV.LOADTEST_DURATION || '30s';
 const DURATION_MS = parseDurationMs(DURATION);
-const FIXTURE_COUNT = Number(__ENV.LOADTEST_FIXTURE_COUNT || 20);
-const INCLUDE_S3 = (__ENV.LOADTEST_INCLUDE_S3 || 'false').toLowerCase() === 'true';
-const MAX_VUS = Math.max(2, Number(__ENV.LOADTEST_MAX_VUS || 100));
-const MODE = __ENV.LOADTEST_MODE || 'all';
-if (!['all', 'api-only', 'login-only'].includes(MODE)) {
-  throw new Error(`Unsupported K6_MODE: ${MODE}. Use all, api-only, or login-only.`);
+const MODE = __ENV.LOADTEST_MODE || 'main';
+if (!['all', 'api-only', 'login-only', 'main', 'signup-only'].includes(MODE)) {
+  throw new Error(`Unsupported K6_MODE: ${MODE}. Use all, api-only, login-only, main, or signup-only.`);
 }
-const WRITE_MAX_VUS = Math.max(1, Math.floor(MAX_VUS * 0.6));
+const FIXTURE_COUNT = Number(__ENV.LOADTEST_FIXTURE_COUNT || 20);
+const SIGNUP_RATE = Math.max(1, Math.floor(Number(__ENV.LOADTEST_SIGNUP_RATE || 1)));
+const INCLUDE_S3 = MODE === 'main'
+  || (__ENV.LOADTEST_INCLUDE_S3 || 'false').toLowerCase() === 'true';
+const MAX_VUS = Math.max(MODE === 'signup-only' ? 1 : 2, Number(__ENV.LOADTEST_MAX_VUS || 100));
+const WRITE_RATE = 6;
+const READ_RATE = 4;
+const WRITE_MAX_VUS = Math.max(1, Math.floor(MAX_VUS * WRITE_RATE / (WRITE_RATE + READ_RATE)));
 const READ_MAX_VUS = Math.max(1, MAX_VUS - WRITE_MAX_VUS);
 const PASSWORD = 'Load!test123';
 const PIXEL_PNG = open('/scripts/assets/pixel.png', 'b');
@@ -45,7 +49,7 @@ function parseDurationMs(value) {
 
 function recordLoadResponse(response) {
   loadRequests.add(1);
-  if (exec.scenario.name === 'writes' || exec.scenario.name === 'login') {
+  if (exec.scenario.name === 'writes' || exec.scenario.name === 'login' || exec.scenario.name === 'signup') {
     loadWriteRequests.add(1);
   } else if (exec.scenario.name === 'reads') {
     loadReadRequests.add(1);
@@ -62,7 +66,18 @@ function markLoadWindow() {
   }
 }
 
-const writeOperations = [
+const writeOperations = MODE === 'main' ? [
+  'post-create',
+  'post-update',
+  'post-delete',
+  'friend-apply',
+  'friend-accept',
+  'friend-reject',
+  'friend-cancel',
+  'friend-delete',
+  'image-upload',
+  'image-delete',
+] : [
   'member-create',
   'member-update',
   'member-delete',
@@ -81,23 +96,30 @@ if (MODE === 'all') {
   writeOperations.splice(3, 0, 'login');
 }
 
-if (INCLUDE_S3) {
+if (INCLUDE_S3 && MODE !== 'main') {
   writeOperations.push('image-upload', 'image-delete');
 }
 
-const readOperations = [
+const readOperations = MODE === 'main' ? [
+  'post-list',
+  'post-get',
+  'friend-applying-list',
+  'friend-relation-list',
+  'friend-relation-one',
+] : [
   'member-get',
   'post-list',
   'post-get',
   'auth-check',
   'friend-applying-list',
   'friend-relation-list',
+  'friend-relation-one',
 ];
 
 const apiScenarios = {
     writes: {
       executor: 'constant-arrival-rate',
-      rate: 6,
+      rate: WRITE_RATE,
       timeUnit: '1s',
       duration: DURATION,
       preAllocatedVUs: Math.min(10, WRITE_MAX_VUS),
@@ -107,7 +129,7 @@ const apiScenarios = {
     },
     reads: {
       executor: 'constant-arrival-rate',
-      rate: 4,
+      rate: READ_RATE,
       timeUnit: '1s',
       duration: DURATION,
       preAllocatedVUs: Math.min(10, READ_MAX_VUS),
@@ -131,10 +153,24 @@ export const options = {
         exec: 'loginFlow',
       },
     }
-    : apiScenarios,
+    : MODE === 'signup-only'
+      ? {
+        signup: {
+          executor: 'constant-arrival-rate',
+          rate: SIGNUP_RATE,
+          timeUnit: '1s',
+          duration: DURATION,
+          preAllocatedVUs: Math.min(10, MAX_VUS),
+          maxVUs: MAX_VUS,
+          gracefulStop: '5s',
+          exec: 'signupFlow',
+        },
+      }
+      : apiScenarios,
   thresholds: {
     'http_req_failed{phase:load}': ['rate<0.01'],
     dropped_iterations: ['count==0'],
+    checks: ['rate>0.99'],
   },
 };
 
@@ -188,20 +224,24 @@ function registerUser(runId, fixtureIndex, role) {
     reject: 'rj',
     cancel: 'cn',
     friend: 'fr',
+    friendDelete: 'fd',
+    list: 'li',
     refresh: 'rf',
+    login: 'lg',
   }[role];
+  const nickname = `${runId.slice(-4)}${String(fixtureIndex).padStart(2, '0')}${roleCode}`;
   const response = request('POST', '/users/members', {
     operation: 'setup-member-create',
     expected: [201],
     json: {
       email,
       password: PASSWORD,
-      nickname: `${runId.slice(-4)}${String(fixtureIndex).padStart(2, '0')}${roleCode}`,
+      nickname,
       profile_imageUrl: null,
     },
   });
 
-  return { id: response.json().userId, email };
+  return { id: response.json().userId, email, nickname };
 }
 
 function login(user) {
@@ -276,19 +316,47 @@ function uploadImage(postId, phase, operation) {
     [`${operation} status`]: (res) => expected.includes(res.status),
   }, { phase, operation });
 
-  if (!passed && phase === 'setup') {
+  const imageResponsePassed = check(response, {
+    [`${operation} response contains an image ID`]: (res) => {
+      try {
+        const images = res.json();
+        return Array.isArray(images)
+          && images.length > 0
+          && Number.isFinite(images[0]?.imageId);
+      } catch {
+        return false;
+      }
+    },
+  }, { phase, operation });
+
+  if ((!passed || !imageResponsePassed) && phase === 'setup') {
     fail(`Image upload returned ${response.status}: ${response.body}`);
   }
   return response;
 }
 
 export function setup() {
-  if (!Number.isInteger(FIXTURE_COUNT) || FIXTURE_COUNT < 1) {
+  if (MODE !== 'signup-only' && (!Number.isInteger(FIXTURE_COUNT) || FIXTURE_COUNT < 1)) {
     fail('K6_FIXTURE_COUNT must be a positive integer');
+  }
+
+  if (MODE !== 'login-only' && MODE !== 'signup-only') {
+    const requiredFixtureCount = Math.ceil(
+      (DURATION_MS / 1000 * WRITE_RATE) / writeOperations.length,
+    );
+    if (FIXTURE_COUNT < requiredFixtureCount) {
+      fail(
+        `K6_FIXTURE_COUNT must be at least ${requiredFixtureCount} for this mode and duration.`,
+      );
+    }
   }
 
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const fixtures = [];
+
+  if (MODE === 'signup-only') {
+    return { runId };
+  }
 
   if (MODE === 'login-only') {
     const loginUsers = [];
@@ -306,12 +374,16 @@ export function setup() {
     const rejectTarget = registerUser(runId, i, 'reject');
     const cancelTarget = registerUser(runId, i, 'cancel');
     const friendTarget = registerUser(runId, i, 'friend');
+    const friendDeleteTarget = registerUser(runId, i, 'friendDelete');
+    const listTarget = registerUser(runId, i, 'list');
     const refreshUser = registerUser(runId, i, 'refresh');
 
     const ownerTokens = login(owner);
     const acceptTokens = login(acceptTarget);
     const rejectTokens = login(rejectTarget);
     const friendTokens = login(friendTarget);
+    const friendDeleteTokens = login(friendDeleteTarget);
+    const listTokens = login(listTarget);
     const refreshTokens = login(refreshUser);
 
     const updatePostId = createPost(owner.id, i, 'update');
@@ -322,15 +394,24 @@ export function setup() {
     createFriendRequest(rejectTarget.id, ownerTokens.accessToken);
     createFriendRequest(cancelTarget.id, ownerTokens.accessToken);
     createFriendRequest(friendTarget.id, ownerTokens.accessToken);
+    createFriendRequest(friendDeleteTarget.id, ownerTokens.accessToken);
+    createFriendRequest(listTarget.id, ownerTokens.accessToken);
 
     const acceptRequestId = getIncomingRequestId(acceptTokens.accessToken);
     const rejectRequestId = getIncomingRequestId(rejectTokens.accessToken);
     const friendRequestId = getIncomingRequestId(friendTokens.accessToken);
+    const friendDeleteRequestId = getIncomingRequestId(friendDeleteTokens.accessToken);
+    const listRequestId = getIncomingRequestId(listTokens.accessToken);
 
     request('POST', `/friend-requests/${friendRequestId}/permission`, {
       operation: 'setup-friend-accept',
       expected: [200],
       token: friendTokens.accessToken,
+    });
+    request('POST', `/friend-requests/${friendDeleteRequestId}/permission`, {
+      operation: 'setup-friend-delete-seed',
+      expected: [200],
+      token: friendDeleteTokens.accessToken,
     });
 
     let imageId;
@@ -350,12 +431,17 @@ export function setup() {
       rejectTarget,
       cancelTarget,
       friendTarget,
+      friendDeleteTarget,
+      listTarget,
       ownerTokens,
       acceptTokens,
       rejectTokens,
+      friendDeleteTokens,
+      listTokens,
       refreshTokens,
       acceptRequestId,
       rejectRequestId,
+      listRequestId,
       updatePostId,
       deletePostId,
       imagePostId,
@@ -376,6 +462,53 @@ export function loginFlow(data) {
     expected: [200],
     json: { email: user.email, password: PASSWORD },
   });
+}
+
+export function signupFlow(data) {
+  markLoadWindow();
+  const iteration = exec.scenario.iterationInTest;
+  const email = `load-${data.runId}-${iteration}-signup@example.com`;
+  const nickname = `su${data.runId.slice(-4)}${String(iteration).padStart(4, '0')}`;
+  const signupResponse = loadRequest('POST', '/users/members', {
+    operation: 'member-signup',
+    expected: [201],
+    json: {
+      email,
+      password: PASSWORD,
+      nickname,
+      profile_imageUrl: null,
+    },
+  });
+
+  const signupPassed = check(signupResponse, {
+    'signup returns a user ID': (res) => {
+      try {
+        return Number.isFinite(res.json().userId);
+      } catch {
+        return false;
+      }
+    },
+  }, { phase: 'load', operation: 'member-signup' });
+
+  if (!signupPassed) {
+    return;
+  }
+
+  const loginResponse = loadRequest('POST', '/users/login', {
+    operation: 'signup-login',
+    expected: [200],
+    json: { email, password: PASSWORD },
+  });
+  check(loginResponse, {
+    'signup login returns an access JWT': (res) => {
+      try {
+        return typeof res.json().data?.token?.accessToken === 'string'
+          && res.json().data.token.accessToken.length > 0;
+      } catch {
+        return false;
+      }
+    },
+  }, { phase: 'load', operation: 'signup-login' });
 }
 
 function loadRequest(method, path, options = {}) {
@@ -443,8 +576,8 @@ export function writeFlow(data) {
         cookie: `refreshToken=${fixture.refreshTokens.refreshToken}`,
       });
       break;
-    case 'post-create':
-      loadRequest('POST', '/posts', {
+    case 'post-create': {
+      const createdPost = loadRequest('POST', '/posts', {
         operation: 'post-create',
         expected: [201],
         json: {
@@ -454,7 +587,11 @@ export function writeFlow(data) {
           content: `Generated by k6 iteration ${iteration}`,
         },
       });
+      check(createdPost, {
+        'post creation returns a post ID': (res) => Number.isFinite(res.json().postId),
+      });
       break;
+    }
     case 'post-update':
       loadRequest('PUT', `/posts/${fixture.updatePostId}`, {
         operation: 'post-update',
@@ -502,7 +639,7 @@ export function writeFlow(data) {
       });
       break;
     case 'friend-delete':
-      loadRequest('DELETE', `/friend-relations/${fixture.friendTarget.id}`, {
+      loadRequest('DELETE', `/friend-relation/${fixture.friendDeleteTarget.id}`, {
         operation: 'friend-delete',
         expected: [200],
         token: fixture.ownerTokens.accessToken,
@@ -555,20 +692,58 @@ export function readFlow(data) {
         token: fixture.ownerTokens.accessToken,
       });
       break;
-    case 'friend-applying-list':
-      loadRequest('GET', '/friend-requests', {
+    case 'friend-applying-list': {
+      const applyingList = loadRequest('GET', '/friend-requests', {
         operation: 'friend-applying-list',
         expected: [200],
-        token: fixture.acceptTokens.accessToken,
+        token: fixture.listTokens?.accessToken || fixture.acceptTokens.accessToken,
+      });
+      check(applyingList, {
+        'friend request list returns an array': (res) => Array.isArray(res.json()),
+        'friend request list contains the seeded pending request': (res) => {
+          const body = res.json();
+          return Array.isArray(body)
+            && (fixture.listRequestId === undefined
+              || body.some((item) => item.requestId === fixture.listRequestId));
+        },
       });
       break;
-    case 'friend-relation-list':
-      loadRequest('GET', '/friend-relations', {
+    }
+    case 'friend-relation-list': {
+      const relationList = loadRequest('GET', '/friend-relation', {
         operation: 'friend-relation-list',
         expected: [200],
         token: fixture.ownerTokens.accessToken,
       });
+      check(relationList, {
+        'friend relation list includes its seeded friend': (res) => {
+          const body = res.json();
+          return body?.ownerId === fixture.owner.id
+            && Array.isArray(body.friends)
+            && body.friends.some((friend) => friend.friendId === fixture.friendTarget.id);
+        },
+      });
       break;
+    }
+    case 'friend-relation-one': {
+      const friend = loadRequest(
+        'GET',
+        `/friend-relation/${encodeURIComponent(fixture.friendTarget.nickname)}`,
+        {
+          operation: 'friend-relation-one',
+          expected: [200],
+          token: fixture.ownerTokens.accessToken,
+        },
+      );
+      check(friend, {
+        'single friend lookup returns the requested friend': (res) => {
+          const body = res.json();
+          return body?.friendId === fixture.friendTarget.id
+            && body.nickName === fixture.friendTarget.nickname;
+        },
+      });
+      break;
+    }
     default:
       fail(`Unsupported read operation: ${readOperations[operationIndex]}`);
   }
@@ -629,11 +804,20 @@ export function handleSummary(data) {
         duration: DURATION,
         maxVUs: MAX_VUS,
       }
-      : {
+      : MODE === 'signup-only'
+        ? {
+          mode: MODE,
+          focus: 'member signup and login JWT issuance',
+          signupsPerSecond: SIGNUP_RATE,
+          duration: DURATION,
+          maxVUs: MAX_VUS,
+        }
+        : {
         mode: MODE,
-        writesPerSecond: 6,
-        readsPerSecond: 4,
-        totalRequestsPerSecond: 10,
+        focus: MODE === 'main' ? 'posts, friends, and images' : 'all configured APIs',
+        writesPerSecond: WRITE_RATE,
+        readsPerSecond: READ_RATE,
+        totalRequestsPerSecond: WRITE_RATE + READ_RATE,
         duration: DURATION,
         maxVUs: MAX_VUS,
       },

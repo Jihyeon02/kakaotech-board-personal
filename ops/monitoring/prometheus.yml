@@ -7,6 +7,10 @@ scrape_configs:
     static_configs:
       - targets: ["backend:8080"]
 
+  - job_name: board-mysql
+    static_configs:
+      - targets: ["mysql-exporter:9104"]
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

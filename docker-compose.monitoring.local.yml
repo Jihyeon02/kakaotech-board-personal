@@ -1,0 +1,49 @@
+name: board-monitoring-local
+
+services:
+  loki:
+    image: grafana/loki:3.7.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./ops/monitoring/loki.yml:/etc/loki/loki.yml:ro
+      - loki_local_data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    cpus: 0.25
+    mem_limit: 512m
+
+  prometheus:
+    image: prom/prometheus:v3.13.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./ops/monitoring/prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_local_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    cpus: 0.50
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:13.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-this-local-password}
+    volumes:
+      - grafana_local_data:/var/lib/grafana
+      - ./ops/monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./ops/monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./ops/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    cpus: 0.25
+    mem_limit: 256m
+
+volumes:
+  loki_local_data:
+  prometheus_local_data:
+  grafana_local_data:
