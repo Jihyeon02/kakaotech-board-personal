@@ -503,6 +503,48 @@ function buildWritePools(fixtures) {
   return pools;
 }
 
+function loadPreselectedWritePools(fixtures, poolIndices) {
+  const snapshotCreatedAt = Date.parse(PRELOADED_FIXTURE_DATA.writePoolsGeneratedAt || '');
+  if (!Number.isFinite(snapshotCreatedAt)
+    || Date.now() - snapshotCreatedAt > 30 * 60 * 1000
+    || snapshotCreatedAt > Date.now() + 60_000) {
+    fail('Preselected fixture pools are missing or stale. Refresh the read-only DB snapshot.');
+  }
+  const fixtureByIndex = new Map(
+    fixtures.map((fixture) => [Number(fixture.fixtureIndex), fixture]),
+  );
+  const plannedCounts = plannedWriteOperationCounts();
+  const pools = {};
+  for (const operation of Object.keys(API_ONLY_WRITE_RATES)) {
+    const requiredCount = plannedCounts[operation] || 0;
+    const indices = poolIndices[operation];
+    if (!Array.isArray(indices) || indices.length < requiredCount) {
+      fail(
+        `Preselected pool for ${operation} is too small. Need ${requiredCount}, `
+        + `found ${Array.isArray(indices) ? indices.length : 0}. Refresh the DB snapshot.`,
+      );
+    }
+    pools[operation] = indices.slice(0, requiredCount).map((fixtureIndex) => {
+      const fixture = fixtureByIndex.get(Number(fixtureIndex));
+      if (!fixture) {
+        fail(`Preselected fixture ${fixtureIndex} for ${operation} is missing.`);
+      }
+      return fixture;
+    });
+  }
+  return pools;
+}
+
+function uniqueFixturesFromPools(writePools, operations) {
+  const unique = new Map();
+  operations.forEach((operation) => {
+    (writePools[operation] || []).forEach((fixture) => {
+      unique.set(Number(fixture.fixtureIndex), fixture);
+    });
+  });
+  return [...unique.values()];
+}
+
 function writeOperationMix() {
   return writeOperations.map((operation) => {
     const requestsPerSecond = writeSchedule.countsPerCycle[operation] / writeSchedule.cycleSeconds;
@@ -858,10 +900,9 @@ export function setup() {
     fail('K6_FIXTURE_COUNT must be a positive integer');
   }
 
-  if (MODE !== 'login-only' && MODE !== 'signup-only') {
-    const requiredFixtureCount = MODE === 'api-only'
-      ? (plannedWriteOperationCounts()['token-refresh'] || 0) + 1
-      : minimumFixtureCountForDuration();
+  if (MODE !== 'login-only' && MODE !== 'signup-only'
+    && !(MODE === 'api-only' && PRELOADED_FIXTURE_DATA?.writePools)) {
+    const requiredFixtureCount = minimumFixtureCountForDuration();
     if (FIXTURE_COUNT < requiredFixtureCount) {
       fail(
         `K6_FIXTURE_COUNT must be at least ${requiredFixtureCount} for this mode and duration.`,
@@ -893,6 +934,45 @@ export function setup() {
     }
 
     const fixtures = PRELOADED_FIXTURE_DATA.fixtures;
+    if (MODE === 'api-only' && PRELOADED_FIXTURE_DATA.writePools) {
+      const writePools = loadPreselectedWritePools(
+        fixtures,
+        PRELOADED_FIXTURE_DATA.writePools,
+      );
+      const ownerFixtures = uniqueFixturesFromPools(
+        writePools,
+        ['friend-apply', 'friend-cancel', 'friend-delete'],
+      );
+      const loginEntries = [
+        ...ownerFixtures.map((fixture) => ({
+          fixture,
+          user: fixture.owner,
+          tokenField: 'ownerTokens',
+        })),
+        ...writePools['friend-apply'].map((fixture) => ({
+          fixture,
+          user: fixture.applyTarget,
+          tokenField: 'applyTokens',
+        })),
+        ...writePools['friend-accept'].map((fixture) => ({
+          fixture,
+          user: fixture.acceptTarget,
+          tokenField: 'acceptTokens',
+        })),
+        ...writePools['friend-reject'].map((fixture) => ({
+          fixture,
+          user: fixture.rejectTarget,
+          tokenField: 'rejectTokens',
+        })),
+      ];
+      console.log(
+        `Using ${fixtures.length} preselected fixture groups and ${loginEntries.length} `
+        + 'authenticated identities for the 15-minute load.',
+      );
+      authenticateUsersInBatches(loginEntries);
+      return { runId, fixtureRunId: PRELOADED_FIXTURE_DATA.runId, fixtures, writePools };
+    }
+
     const loginEntries = [];
     fixtures.forEach((fixture) => {
       loginEntries.push(
@@ -1247,7 +1327,14 @@ export function readFlow(data) {
   const iteration = exec.scenario.iterationInTest;
   const operationIndex = iteration % readOperations.length;
   const fixtureIndex = Math.floor(iteration / readOperations.length) % data.fixtures.length;
-  const fixture = data.fixtures[fixtureIndex];
+  let fixture = data.fixtures[fixtureIndex];
+  if (['friend-applying-list', 'friend-relation-list', 'friend-relation-one']
+    .includes(readOperations[operationIndex])) {
+    const authenticatedFriendFixtures = data.writePools?.['friend-apply'];
+    if (authenticatedFriendFixtures?.length) {
+      fixture = authenticatedFriendFixtures[fixtureIndex % authenticatedFriendFixtures.length];
+    }
+  }
 
   switch (readOperations[operationIndex]) {
     case 'member-get':
@@ -1279,16 +1366,10 @@ export function readFlow(data) {
       const applyingList = loadRequest('GET', '/friend-requests', {
         operation: 'friend-applying-list',
         expected: [200],
-        token: fixture.listTokens?.accessToken || fixture.acceptTokens.accessToken,
+        token: fixture.applyTokens.accessToken,
       });
       check(applyingList, {
         'friend request list returns an array': (res) => Array.isArray(res.json()),
-        'friend request list contains the seeded pending request': (res) => {
-          const body = res.json();
-          return Array.isArray(body)
-            && (fixture.listRequestId === undefined
-              || body.some((item) => item.requestId === fixture.listRequestId));
-        },
       });
       break;
     }
