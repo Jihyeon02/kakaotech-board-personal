@@ -44,6 +44,7 @@ const loadRequestFailed = new Rate('load_http_req_failed');
 const loadRequestDuration = new Trend('load_http_req_duration');
 const loadWindowStart = new Trend('load_window_start_epoch_ms');
 const loadWindowEnd = new Trend('load_window_end_epoch_ms');
+const RESPONSE_STATUS_CLASSES = ['transport', '2xx', '3xx', '4xx', '5xx'];
 
 function parseDurationMs(value) {
   const units = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
@@ -76,6 +77,10 @@ function recordLoadResponse(response, operation) {
   loadRequestDuration.add(duration);
   const metric = apiMetrics[operation || 'unknown'];
   metric.requests.add(1);
+  const statusClass = response.status === 0
+    ? 'transport'
+    : `${Math.floor(response.status / 100)}xx`;
+  metric.status[RESPONSE_STATUS_CLASSES.includes(statusClass) ? statusClass : 'transport'].add(1);
   if (failed) {
     metric.failures.add(1);
   }
@@ -100,6 +105,14 @@ const API_ONLY_WRITE_RATES = {
   'friend-cancel': 0.4,
   'friend-delete': 0.5,
 };
+const PRESELECTED_WRITE_OPERATIONS = [
+  'post-delete',
+  'friend-apply',
+  'friend-accept',
+  'friend-reject',
+  'friend-cancel',
+  'friend-delete',
+];
 
 const writeOperations = MODE === 'api-only' ? Object.keys(API_ONLY_WRITE_RATES) : MODE === 'main' ? [
   'post-create',
@@ -137,16 +150,16 @@ if (INCLUDE_S3 && MODE !== 'main' && MODE !== 'api-only') {
 const readOperations = MODE === 'api-only' ? [
   'post-list',
   'post-list',
-  'post-list',
   'post-get',
   'post-get',
   'friend-applying-list',
   'friend-applying-list',
-  'friend-applying-list',
   'friend-relation-list',
   'friend-relation-list',
   'friend-relation-list',
   'friend-relation-list',
+  'friend-relation-list',
+  'friend-relation-one',
   'friend-relation-one',
   'friend-relation-one',
   'friend-relation-one',
@@ -181,6 +194,10 @@ const apiMetrics = Object.fromEntries(
         requests: new Counter(`load_api_${metricSuffix}_requests`),
         failures: new Counter(`load_api_${metricSuffix}_failures`),
         duration: new Trend(`load_api_${metricSuffix}_duration`),
+        status: Object.fromEntries(RESPONSE_STATUS_CLASSES.map((statusClass) => [
+          statusClass,
+          new Counter(`load_api_${metricSuffix}_status_${statusClass}`),
+        ])),
       }];
     }),
 );
@@ -515,7 +532,7 @@ function loadPreselectedWritePools(fixtures, poolIndices) {
   );
   const plannedCounts = plannedWriteOperationCounts();
   const pools = {};
-  for (const operation of Object.keys(API_ONLY_WRITE_RATES)) {
+  for (const operation of PRESELECTED_WRITE_OPERATIONS) {
     const requiredCount = plannedCounts[operation] || 0;
     const indices = poolIndices[operation];
     if (!Array.isArray(indices) || indices.length < requiredCount) {
@@ -1453,6 +1470,10 @@ export function handleSummary(data) {
       requests: count,
       failures,
       failureRate: count > 0 ? failures / count : 0,
+      responseStatusClasses: Object.fromEntries(RESPONSE_STATUS_CLASSES.map((statusClass) => [
+        statusClass,
+        data.metrics[`load_api_${metricSuffix}_status_${statusClass}`]?.values?.count ?? 0,
+      ])),
       requestDurationMs: {
         avg: duration.avg ?? null,
         p95: duration['p(95)'] ?? null,
