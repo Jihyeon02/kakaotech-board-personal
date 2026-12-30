@@ -10,13 +10,16 @@ services:
       BASE_URL: ${K6_BASE_URL:-http://backend:8080}
       # Keep custom settings outside k6's reserved K6_* runtime-option namespace.
       LOADTEST_DURATION: ${K6_DURATION:-30s}
-      LOADTEST_FIXTURE_COUNT: ${K6_FIXTURE_COUNT:-20}
+      LOADTEST_FIXTURE_COUNT: ${K6_FIXTURE_COUNT:-}
+      LOADTEST_FIXTURE_FILE: ${K6_FIXTURE_FILE:-}
       LOADTEST_MAX_VUS: ${K6_MAX_VUS:-100}
       LOADTEST_SIGNUP_RATE: ${K6_SIGNUP_RATE:-1}
+      LOADTEST_INTERLEAVED_SIGNUPS_PER_5_MINUTES: ${K6_INTERLEAVED_SIGNUPS_PER_5_MINUTES:-0}
       LOADTEST_INCLUDE_S3: ${K6_INCLUDE_S3:-false}
       LOADTEST_MODE: ${K6_MODE:-main}
     volumes:
       - ./k6:/scripts:ro
+      - ./ops/loadtest:/fixtures:ro
       - ./loadtest-results:/results
     labels:
       monitoring: enabled
