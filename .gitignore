@@ -45,3 +45,4 @@ src/main/resources/application-local.yaml
 
 # Local load-test captures (summaries may contain short-lived test credentials)
 loadtest-results/
+ops/loadtest/preloaded-k6-fixtures.json
